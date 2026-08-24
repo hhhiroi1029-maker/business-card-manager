@@ -1,5 +1,5 @@
 ﻿import React, { useState, useRef } from 'react';
-import { X, Download, Upload, FileSpreadsheet, FileJson, Check, RefreshCw } from 'lucide-react';
+import { X, Download, Upload, FileSpreadsheet, FileJson, Check, RefreshCw, Terminal, Copy } from 'lucide-react';
 import type { BusinessCard, AiResearch, AppSettings } from '../../types';
 import {
   exportCardsToCsv,
@@ -9,7 +9,7 @@ import {
   exportFullBackupJson,
   restoreFullBackupJson
 } from '../../services/exportImportService';
-import { syncCardToGoogleSheets } from '../../services/googleSheetsService';
+import { syncCardsBulkToGoogleSheets } from '../../services/googleSheetsService';
 import { addMultipleCards } from '../../services/db';
 
 interface ExportImportModalProps {
@@ -31,12 +31,25 @@ export const ExportImportModal: React.FC<ExportImportModalProps> = ({
   onDataChanged,
   onShowToast
 }) => {
-  const [activeTab, setActiveTab] = useState<'export' | 'import' | 'sync'>('export');
+  const [activeTab, setActiveTab] = useState<'export' | 'import' | 'sync'>('sync');
   const [isProcessing, setIsProcessing] = useState(false);
+  const [logs, setLogs] = useState<string[]>([]);
+  const [copiedLogs, setCopiedLogs] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const jsonInputRef = useRef<HTMLInputElement>(null);
 
   if (!isOpen) return null;
+
+  const appendLog = (msg: string) => {
+    const time = new Date().toTimeString().slice(0, 8);
+    setLogs(prev => [...prev, `[${time}] ${msg}`]);
+  };
+
+  const handleCopyLogs = () => {
+    navigator.clipboard.writeText(logs.join('\n'));
+    setCopiedLogs(true);
+    setTimeout(() => setCopiedLogs(false), 2000);
+  };
 
   const handleExportCardsCsv = () => {
     const csv = exportCardsToCsv(cards);
@@ -100,20 +113,25 @@ export const ExportImportModal: React.FC<ExportImportModalProps> = ({
   };
 
   const handleSyncAllToSheets = async () => {
+    setLogs([]);
     if (!settings.gasWebhookUrl) {
-      onShowToast('設定画面でGoogle Apps Script Webhook URLを設定してください', 'warning');
+      appendLog('❌ エラー: 設定画面で Google Apps Script Webhook URL を設定してください');
+      onShowToast('設定画面でWebhook URLを設定してください', 'warning');
       return;
     }
 
     setIsProcessing(true);
+    appendLog(`🚀 名刺 ${cards.length} 件の一括同期を開始します`);
+
     try {
-      let count = 0;
-      for (const card of cards) {
-        await syncCardToGoogleSheets(settings.gasWebhookUrl, card);
-        count++;
+      const res = await syncCardsBulkToGoogleSheets(settings.gasWebhookUrl, cards, appendLog);
+      if (res.success) {
+        onShowToast(`${cards.length}件の名刺を送信完了しました`, 'success');
+      } else {
+        throw new Error(res.error || '送信失敗');
       }
-      onShowToast(`${count}件の名刺をGoogleスプレッドシートへ送信しました`, 'success');
     } catch (err: any) {
+      appendLog(`❌ 同期失敗: ${err.message}`);
       onShowToast(`同期エラー: ${err.message}`, 'error');
     } finally {
       setIsProcessing(false);
@@ -140,6 +158,17 @@ export const ExportImportModal: React.FC<ExportImportModalProps> = ({
 
         <div className="flex border-b border-slate-200 bg-slate-50 px-6">
           <button
+            onClick={() => setActiveTab('sync')}
+            className={`py-3 px-4 text-sm font-semibold border-b-2 flex items-center gap-2 transition-colors ${
+              activeTab === 'sync'
+                ? 'border-emerald-600 text-emerald-700 bg-white'
+                : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            <RefreshCw className="w-4 h-4" />
+            スプレッドシート一括同期
+          </button>
+          <button
             onClick={() => setActiveTab('export')}
             className={`py-3 px-4 text-sm font-semibold border-b-2 flex items-center gap-2 transition-colors ${
               activeTab === 'export'
@@ -161,27 +190,75 @@ export const ExportImportModal: React.FC<ExportImportModalProps> = ({
             <Upload className="w-4 h-4" />
             インポート・復元
           </button>
-          <button
-            onClick={() => setActiveTab('sync')}
-            className={`py-3 px-4 text-sm font-semibold border-b-2 flex items-center gap-2 transition-colors ${
-              activeTab === 'sync'
-                ? 'border-emerald-600 text-emerald-700 bg-white'
-                : 'border-transparent text-slate-500 hover:text-slate-800'
-            }`}
-          >
-            <RefreshCw className="w-4 h-4" />
-            スプレッドシート一括同期
-          </button>
         </div>
 
         <div className="p-6 overflow-y-auto space-y-4">
+          {activeTab === 'sync' && (
+            <div className="space-y-4">
+              <div className="p-4 bg-emerald-50/70 border border-emerald-200 rounded-xl space-y-2 text-emerald-900">
+                <h4 className="text-sm font-bold flex items-center gap-2">
+                  <Check className="w-4 h-4 text-emerald-600" />
+                  Google スプレッドシート連携状態
+                </h4>
+                <p className="text-xs text-emerald-700 font-mono break-all">
+                  {settings.gasWebhookUrl
+                    ? `Webhook URL: ${settings.gasWebhookUrl}`
+                    : '⚠️ Webhook URLが未設定です。右上の設定画面よりURLを入力してください。'}
+                </p>
+              </div>
+
+              <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
+                <div>
+                  <h4 className="text-sm font-bold text-slate-800">現在登録されている名刺（{cards.length}件）を一括同期</h4>
+                  <p className="text-xs text-slate-500">
+                    全名刺データを1回の通信でまとめてスプレッドシート（cardsシート）へ一括送信します。
+                  </p>
+                </div>
+                <button
+                  disabled={isProcessing || !settings.gasWebhookUrl}
+                  onClick={handleSyncAllToSheets}
+                  className="w-full py-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 shadow-sm transition-colors disabled:opacity-50"
+                >
+                  <RefreshCw className={`w-4 h-4 ${isProcessing ? 'animate-spin' : ''}`} />
+                  {isProcessing ? '同期中...' : '今すぐスプレッドシートへ一括送信'}
+                </button>
+              </div>
+
+              {/* リアルタイムデバッグログ */}
+              {logs.length > 0 && (
+                <div className="border border-slate-800 rounded-xl bg-slate-950 text-slate-200 overflow-hidden shadow-md">
+                  <div className="px-3 py-2 bg-slate-900 flex items-center justify-between text-xs font-mono font-bold">
+                    <span className="flex items-center gap-1.5 text-emerald-400">
+                      <Terminal className="w-3.5 h-3.5" /> スプレッドシート送信ログ ({logs.length}行)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleCopyLogs}
+                      className="text-slate-400 hover:text-white px-2 py-0.5 bg-slate-800 hover:bg-slate-700 rounded text-[10px] flex items-center gap-1"
+                    >
+                      {copiedLogs ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                      {copiedLogs ? 'コピー完了' : 'ログをコピー'}
+                    </button>
+                  </div>
+                  <div className="p-3 font-mono text-[11px] space-y-1 max-h-40 overflow-y-auto select-text leading-relaxed">
+                    {logs.map((line, idx) => (
+                      <div key={idx} className={line.includes('❌') ? 'text-rose-400 font-bold' : line.includes('✅') ? 'text-emerald-400' : 'text-slate-300'}>
+                        {line}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
           {activeTab === 'export' && (
             <div className="space-y-4">
               <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
                 <div className="flex items-center justify-between">
                   <div>
                     <h4 className="text-sm font-bold text-slate-800">名刺マスタ CSV (cards.csv)</h4>
-                    <p className="text-xs text-slate-500">Googleスプレッドシート定義書に完全準拠した形式（A〜T列）</p>
+                    <p className="text-xs text-slate-500">Googleスプレッドシート定義書に完全準拠した形式（A〜U列）</p>
                   </div>
                   <button
                     onClick={handleExportCardsCsv}
@@ -236,7 +313,7 @@ export const ExportImportModal: React.FC<ExportImportModalProps> = ({
                 <div>
                   <h4 className="text-sm font-bold text-slate-800">CSVファイルから名刺を取り込む</h4>
                   <p className="text-xs text-slate-500">
-                    エクスポートした `cards.csv` または同形式のCSVを読み込みます（既存データはID重複時更新）。
+                    エクスポートした `cards.csv` または同形式のCSVを読み込みます。
                   </p>
                 </div>
                 <input
@@ -275,39 +352,6 @@ export const ExportImportModal: React.FC<ExportImportModalProps> = ({
                 >
                   <FileJson className="w-4 h-4" />
                   {isProcessing ? '処理中...' : 'JSONバックアップファイルを選択して復元'}
-                </button>
-              </div>
-            </div>
-          )}
-
-          {activeTab === 'sync' && (
-            <div className="space-y-4">
-              <div className="p-4 bg-emerald-50/70 border border-emerald-200 rounded-xl space-y-2 text-emerald-900">
-                <h4 className="text-sm font-bold flex items-center gap-2">
-                  <Check className="w-4 h-4 text-emerald-600" />
-                  Google スプレッドシート連携状態
-                </h4>
-                <p className="text-xs text-emerald-700">
-                  {settings.gasWebhookUrl
-                    ? `Webhook連携URL設定済み: ${settings.gasWebhookUrl.substring(0, 45)}...`
-                    : 'Webhook URLが未設定です。設定画面よりURLを入力してください。'}
-                </p>
-              </div>
-
-              <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
-                <div>
-                  <h4 className="text-sm font-bold text-slate-800">現在登録されている名刺（{cards.length}件）を一括同期</h4>
-                  <p className="text-xs text-slate-500">
-                    設定済みのGAS Webhookへ名刺データを順次POSTし、スプレッドシートの末尾に追加します。
-                  </p>
-                </div>
-                <button
-                  disabled={isProcessing || !settings.gasWebhookUrl}
-                  onClick={handleSyncAllToSheets}
-                  className="w-full py-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 shadow-sm transition-colors disabled:opacity-50"
-                >
-                  <RefreshCw className={`w-4 h-4 ${isProcessing ? 'animate-spin' : ''}`} />
-                  {isProcessing ? '同期中...' : '今すぐスプレッドシートへ一括送信'}
                 </button>
               </div>
             </div>

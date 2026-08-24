@@ -18,10 +18,8 @@ class BusinessCardDatabase extends Dexie {
 export const db = new BusinessCardDatabase();
 
 const SETTINGS_KEY = 'business_card_app_settings';
+const INITIALIZED_FLAG_KEY = 'business_card_app_samples_initialized_v2';
 
-/**
- * モバイル端末（スマホ・タブレット）かどうかを判定
- */
 export function isMobileEnvironment(): boolean {
   if (typeof window === 'undefined') return false;
   return /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent) || window.innerWidth < 768;
@@ -29,14 +27,14 @@ export function isMobileEnvironment(): boolean {
 
 export const DEFAULT_SETTINGS: AppSettings = {
   geminiApiKey: '',
-  geminiModel: 'gemini-3.7-flash',
+  geminiModel: 'gemini-2.5-flash',
   useMockOcrIfNoKey: true,
   googleSpreadsheetUrl: '',
   gasWebhookUrl: '',
-  autoSyncGoogleSheets: true,
-  storageMode: 'GOOGLE_DRIVE',
-  saveImagesToDriveOnly: true, // 名刺画像はローカルには保存せずGoogle Driveのみ
-  mobileNoLocalStorage: true  // スマホの場合は一切ローカルにデータを保存しない
+  autoSyncGoogleSheets: false,
+  storageMode: 'LOCAL',
+  saveImagesToDriveOnly: false,
+  mobileNoLocalStorage: false
 };
 
 export function loadAppSettings(): AppSettings {
@@ -44,9 +42,6 @@ export function loadAppSettings(): AppSettings {
     const saved = localStorage.getItem(SETTINGS_KEY);
     if (saved) {
       const parsed = JSON.parse(saved);
-      if (!parsed.geminiModel) {
-        parsed.geminiModel = 'gemini-3.7-flash';
-      }
       return { ...DEFAULT_SETTINGS, ...parsed };
     }
   } catch (err) {
@@ -63,34 +58,32 @@ export function saveAppSettings(settings: AppSettings): void {
   }
 }
 
-// メモリ保持用キャッシュ（スマホ・セキュアモード用）
 let inMemoryCards: BusinessCard[] = [];
 let inMemoryResearches: AiResearch[] = [];
 
-/**
- * ローカルへの保存をスキップすべきか（スマホまたはセキュアモード時）
- */
 export function shouldSkipLocalStorage(): boolean {
   const settings = loadAppSettings();
-  return (settings.mobileNoLocalStorage && isMobileEnvironment()) || settings.storageMode === 'GOOGLE_DRIVE';
+  return settings.mobileNoLocalStorage && isMobileEnvironment();
 }
 
 export async function initializeDatabase(): Promise<void> {
-  if (shouldSkipLocalStorage()) {
-    console.log('セキュアモード: モバイル環境のため端末ストレージへの保存を無効化しています');
-    if (inMemoryCards.length === 0) {
-      inMemoryCards = [...INITIAL_SAMPLE_CARDS];
-      inMemoryResearches = [...INITIAL_SAMPLE_RESEARCHES];
-    }
+  const isAlreadyInit = localStorage.getItem(INITIALIZED_FLAG_KEY);
+  if (isAlreadyInit) {
     return;
   }
 
-  const count = await db.cards.count();
-  if (count === 0) {
-    console.log('初期サンプルデータを投入します...');
-    await db.cards.bulkAdd(INITIAL_SAMPLE_CARDS);
-    await db.ai_researches.bulkAdd(INITIAL_SAMPLE_RESEARCHES);
+  // 初回のみサンプルデータを投入
+  if (shouldSkipLocalStorage()) {
+    inMemoryCards = [...INITIAL_SAMPLE_CARDS];
+    inMemoryResearches = [...INITIAL_SAMPLE_RESEARCHES];
+  } else {
+    const count = await db.cards.count();
+    if (count === 0) {
+      await db.cards.bulkAdd(INITIAL_SAMPLE_CARDS);
+      await db.ai_researches.bulkAdd(INITIAL_SAMPLE_RESEARCHES);
+    }
   }
+  localStorage.setItem(INITIALIZED_FLAG_KEY, 'true');
 }
 
 export async function getAllCards(): Promise<BusinessCard[]> {
@@ -108,51 +101,35 @@ export async function getCardById(cardId: string): Promise<BusinessCard | undefi
 }
 
 export async function addCard(card: BusinessCard): Promise<string> {
-  // 画像がDataURL(Base64)の場合、ローカル保存しない設定なら除外
-  const cleanCard = { ...card };
-  if (cleanCard.image_url?.startsWith('data:image')) {
-    cleanCard.image_url = null; // ローカルには画像Base64を保持しない
-  }
-
   if (shouldSkipLocalStorage()) {
-    const idx = inMemoryCards.findIndex(c => c.card_id === cleanCard.card_id);
-    if (idx >= 0) inMemoryCards[idx] = cleanCard;
-    else inMemoryCards.unshift(cleanCard);
-    return cleanCard.card_id;
+    const idx = inMemoryCards.findIndex(c => c.card_id === card.card_id);
+    if (idx >= 0) inMemoryCards[idx] = card;
+    else inMemoryCards.unshift(card);
+    return card.card_id;
   }
-  return await db.cards.put(cleanCard);
+  return await db.cards.put(card);
 }
 
 export async function addMultipleCards(cards: BusinessCard[]): Promise<void> {
-  const cleanCards = cards.map(c => ({
-    ...c,
-    image_url: c.image_url?.startsWith('data:image') ? null : c.image_url
-  }));
-
   if (shouldSkipLocalStorage()) {
-    for (const c of cleanCards) {
+    for (const c of cards) {
       const idx = inMemoryCards.findIndex(item => item.card_id === c.card_id);
       if (idx >= 0) inMemoryCards[idx] = c;
       else inMemoryCards.unshift(c);
     }
     return;
   }
-  await db.cards.bulkPut(cleanCards);
+  await db.cards.bulkPut(cards);
 }
 
 export async function updateCard(card: BusinessCard): Promise<string> {
   card.updated_at = new Date().toISOString().replace('T', ' ').substring(0, 19);
-  const cleanCard = { ...card };
-  if (cleanCard.image_url?.startsWith('data:image')) {
-    cleanCard.image_url = null;
-  }
-
   if (shouldSkipLocalStorage()) {
-    const idx = inMemoryCards.findIndex(c => c.card_id === cleanCard.card_id);
-    if (idx >= 0) inMemoryCards[idx] = cleanCard;
-    return cleanCard.card_id;
+    const idx = inMemoryCards.findIndex(c => c.card_id === card.card_id);
+    if (idx >= 0) inMemoryCards[idx] = card;
+    return card.card_id;
   }
-  return await db.cards.put(cleanCard);
+  return await db.cards.put(card);
 }
 
 export async function deleteCard(cardId: string): Promise<void> {
@@ -165,6 +142,32 @@ export async function deleteCard(cardId: string): Promise<void> {
     await db.cards.delete(cardId);
     await db.ai_researches.where('card_id').equals(cardId).delete();
   });
+}
+
+export async function deleteAllSampleCards(): Promise<void> {
+  localStorage.setItem(INITIALIZED_FLAG_KEY, 'true');
+  const sampleIds = ['BC-20260821-0001', 'BC-20260821-0002', 'BC-20260821-0003'];
+  if (shouldSkipLocalStorage()) {
+    inMemoryCards = inMemoryCards.filter(c => !sampleIds.includes(c.card_id));
+    inMemoryResearches = inMemoryResearches.filter(r => !sampleIds.includes(r.card_id));
+    return;
+  }
+  await db.transaction('rw', db.cards, db.ai_researches, async () => {
+    for (const id of sampleIds) {
+      await db.cards.delete(id);
+      await db.ai_researches.where('card_id').equals(id).delete();
+    }
+  });
+}
+
+export async function clearAllCards(): Promise<void> {
+  localStorage.setItem(INITIALIZED_FLAG_KEY, 'true');
+  inMemoryCards = [];
+  inMemoryResearches = [];
+  if (!shouldSkipLocalStorage()) {
+    await db.cards.clear();
+    await db.ai_researches.clear();
+  }
 }
 
 export async function getResearchesByCardId(cardId: string): Promise<AiResearch[]> {
@@ -194,15 +197,4 @@ export async function deleteAiResearch(researchId: string): Promise<void> {
     return;
   }
   await db.ai_researches.delete(researchId);
-}
-
-export async function resetDatabaseWithSamples(): Promise<void> {
-  inMemoryCards = [...INITIAL_SAMPLE_CARDS];
-  inMemoryResearches = [...INITIAL_SAMPLE_RESEARCHES];
-  if (!shouldSkipLocalStorage()) {
-    await db.cards.clear();
-    await db.ai_researches.clear();
-    await db.cards.bulkAdd(INITIAL_SAMPLE_CARDS);
-    await db.ai_researches.bulkAdd(INITIAL_SAMPLE_RESEARCHES);
-  }
 }

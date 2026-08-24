@@ -1,148 +1,181 @@
-﻿// 画像処理・Canvas切り出し・PDFレンダリングサービス
-import * as pdfjsLib from 'pdfjs-dist';
+﻿import * as pdfjsLib from 'pdfjs-dist';
+import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 
-// pdfjs-dist のワーカー設定
-try {
-  pdfjsLib.GlobalWorkerOptions.workerSrc = `https://cdnjs.cloudflare.com/ajax/libs/pdf.js/${pdfjsLib.version}/pdf.worker.min.mjs`;
-} catch (e) {
-  console.warn('PDF.js worker setup fallback:', e);
+if (typeof window !== 'undefined') {
+  pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorker;
 }
 
 /**
- * 画像ファイルをDataURLに変換
+ * PDF内部の ImageXObject ビットマップを直接取得してCanvasに実体化
  */
-export function fileToDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result as string);
-    reader.onerror = reject;
-    reader.readAsDataURL(file);
-  });
+export async function convertPdfToJpegAndCrop(
+  file: File,
+  boxes: [number, number, number, number][]
+): Promise<{ fullImageDataUrl: string; croppedImages: string[]; width: number; height: number }> {
+  try {
+    const arrayBuffer = await file.arrayBuffer();
+
+    const loadingTask = pdfjsLib.getDocument({
+      data: arrayBuffer,
+      cMapPacked: true
+    });
+    const pdf = await loadingTask.promise;
+    const page = await pdf.getPage(1);
+
+    let finalCanvas: HTMLCanvasElement | null = null;
+
+    // 1. オペレータリストから埋め込み画像オブジェクトを直接抽出
+    const ops = await page.getOperatorList();
+    let imageObj: any = null;
+
+    for (let i = 0; i < ops.fnArray.length; i++) {
+      const fn = ops.fnArray[i];
+      const args = ops.argsArray[i];
+      // paintImageXObject または paintInlineImageXObject を検出
+      if (fn === (pdfjsLib as any).OPS?.paintImageXObject || fn === 82 || fn === 83) {
+        const imgName = args[0];
+        if (imgName && page.objs) {
+          imageObj = await new Promise((resolve) => {
+            page.objs.get(imgName, (data: any) => resolve(data));
+          });
+          if (imageObj) break;
+        }
+      }
+    }
+
+    if (imageObj && imageObj.data && imageObj.width && imageObj.height) {
+      // 生ピクセルデータからCanvasを直接生成
+      finalCanvas = document.createElement('canvas');
+      finalCanvas.width = imageObj.width;
+      finalCanvas.height = imageObj.height;
+      const ctx = finalCanvas.getContext('2d');
+      if (ctx) {
+        const imgData = ctx.createImageData(imageObj.width, imageObj.height);
+        const srcData = imageObj.data;
+        const dest = imgData.data;
+
+        if (imageObj.kind === 1 || srcData.length === imageObj.width * imageObj.height) {
+          // グレースケール/1ビット
+          for (let i = 0, j = 0; i < srcData.length; i++, j += 4) {
+            const val = srcData[i];
+            dest[j] = val;
+            dest[j + 1] = val;
+            dest[j + 2] = val;
+            dest[j + 3] = 255;
+          }
+        } else if (srcData.length === imageObj.width * imageObj.height * 3) {
+          // RGB
+          for (let i = 0, j = 0; i < srcData.length; i += 3, j += 4) {
+            dest[j] = srcData[i];
+            dest[j + 1] = srcData[i + 1];
+            dest[j + 2] = srcData[i + 2];
+            dest[j + 3] = 255;
+          }
+        } else {
+          // RGBA
+          dest.set(srcData);
+        }
+        ctx.putImageData(imgData, 0, 0);
+      }
+    }
+
+    // フォールバック: 通常のViewport描画
+    if (!finalCanvas) {
+      const viewport = page.getViewport({ scale: 2.0 });
+      finalCanvas = document.createElement('canvas');
+      finalCanvas.width = Math.floor(viewport.width);
+      finalCanvas.height = Math.floor(viewport.height);
+      const ctx = finalCanvas.getContext('2d')!;
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, finalCanvas.width, finalCanvas.height);
+      await page.render({ canvasContext: ctx, viewport: viewport } as any).promise;
+    }
+
+    const fullImageDataUrl = finalCanvas.toDataURL('image/jpeg', 0.92);
+
+    // 2. 各名刺の切り出し
+    const croppedImages: string[] = [];
+    if (boxes.length > 0) {
+      for (const box of boxes) {
+        const [ymin, xmin, ymax, xmax] = box;
+        const cropX = Math.max(0, (xmin / 1000) * finalCanvas.width);
+        const cropY = Math.max(0, (ymin / 1000) * finalCanvas.height);
+        const cropW = Math.min(finalCanvas.width - cropX, ((xmax - xmin) / 1000) * finalCanvas.width);
+        const cropH = Math.min(finalCanvas.height - cropY, ((ymax - ymin) / 1000) * finalCanvas.height);
+
+        if (cropW > 10 && cropH > 10) {
+          const cropCanvas = document.createElement('canvas');
+          cropCanvas.width = cropW;
+          cropCanvas.height = cropH;
+          const cropCtx = cropCanvas.getContext('2d');
+          if (cropCtx) {
+            cropCtx.drawImage(finalCanvas, cropX, cropY, cropW, cropH, 0, 0, cropW, cropH);
+            croppedImages.push(cropCanvas.toDataURL('image/jpeg', 0.92));
+          } else {
+            croppedImages.push(fullImageDataUrl);
+          }
+        } else {
+          croppedImages.push(fullImageDataUrl);
+        }
+      }
+    }
+
+    return {
+      fullImageDataUrl,
+      croppedImages,
+      width: finalCanvas.width,
+      height: finalCanvas.height
+    };
+  } catch (err: any) {
+    console.error('PDF画像オブジェクト抽出エラー:', err);
+    throw new Error(`PDF画像オブジェクト抽出エラー: ${err.message}`);
+  }
 }
 
-/**
- * Image要素をロード
- */
-export function loadImage(src: string): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => resolve(img);
-    img.onerror = reject;
-    img.src = src;
-  });
-}
-
-/**
- * box_2d [ymin, xmin, ymax, xmax] (0〜1000の正規化値) から画像をトリミングしてDataURLとして出力
- */
-export async function cropImageByBox2d(
-  imageSrc: string,
+export async function cropCardImageFromNormalizedBox(
+  imageDataUrl: string,
   box2d: [number, number, number, number]
 ): Promise<string> {
-  const img = await loadImage(imageSrc);
-  const canvas = document.createElement('canvas');
-  const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('Canvas 2D context が取得できませんでした');
-
-  const [ymin, xmin, ymax, xmax] = box2d;
-  
-  const naturalWidth = img.naturalWidth;
-  const naturalHeight = img.naturalHeight;
-
-  // 余白パディング（2%）
-  const paddingY = (ymax - ymin) * 0.02;
-  const paddingX = (xmax - xmin) * 0.02;
-
-  const cropY = Math.max(0, ((ymin - paddingY) / 1000) * naturalHeight);
-  const cropX = Math.max(0, ((xmin - paddingX) / 1000) * naturalWidth);
-  const cropHeight = Math.min(naturalHeight - cropY, (((ymax + paddingY) - (ymin - paddingY)) / 1000) * naturalHeight);
-  const cropWidth = Math.min(naturalWidth - cropX, (((xmax + paddingX) - (xmin - paddingX)) / 1000) * naturalWidth);
-
-  canvas.width = Math.max(10, Math.round(cropWidth));
-  canvas.height = Math.max(10, Math.round(cropHeight));
-
-  ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = 'high';
-
-  ctx.drawImage(
-    img,
-    cropX,
-    cropY,
-    cropWidth,
-    cropHeight,
-    0,
-    0,
-    canvas.width,
-    canvas.height
-  );
-
-  return canvas.toDataURL('image/jpeg', 0.92);
-}
-
-/**
- * PDFファイルを各ページの画像DataURL配列に変換
- */
-export async function convertPdfToImages(file: File): Promise<string[]> {
-  const arrayBuffer = await file.arrayBuffer();
-  const loadingTask = pdfjsLib.getDocument({ data: arrayBuffer });
-  const pdf = await loadingTask.promise;
-  const images: string[] = [];
-
-  for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
-    const page = await pdf.getPage(pageNum);
-    const viewport = page.getViewport({ scale: 2.0 });
-    const canvas = document.createElement('canvas');
-    const ctx = canvas.getContext('2d');
-    if (!ctx) continue;
-
-    canvas.width = viewport.width;
-    canvas.height = viewport.height;
-
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-    await (page.render as any)({
-      canvasContext: ctx,
-      viewport: viewport,
-      canvas: canvas
-    }).promise;
-
-    images.push(canvas.toDataURL('image/jpeg', 0.9));
-  }
-
-  return images;
-}
-
-/**
- * Gemini送信用に画像を適正サイズ（長辺1600px程度）に縮小
- */
-export async function resizeImageForGemini(dataUrl: string, maxDim: number = 1600): Promise<{ base64: string; mimeType: string }> {
-  const img = await loadImage(dataUrl);
-  let width = img.naturalWidth;
-  let height = img.naturalHeight;
-
-  if (width > maxDim || height > maxDim) {
-    if (width > height) {
-      height = Math.round((height * maxDim) / width);
-      width = maxDim;
-    } else {
-      width = Math.round((width * maxDim) / height);
-      height = maxDim;
+  return new Promise((resolve) => {
+    if (!imageDataUrl || !imageDataUrl.startsWith('data:image')) {
+      resolve('');
+      return;
     }
-  }
 
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('Canvas context error');
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      try {
+        const [ymin, xmin, ymax, xmax] = box2d;
+        const imgW = img.naturalWidth || img.width;
+        const imgH = img.naturalHeight || img.height;
 
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(0, 0, width, height);
-  ctx.drawImage(img, 0, 0, width, height);
+        const cropX = Math.max(0, (xmin / 1000) * imgW);
+        const cropY = Math.max(0, (ymin / 1000) * imgH);
+        const cropW = Math.min(imgW - cropX, ((xmax - xmin) / 1000) * imgW);
+        const cropH = Math.min(imgH - cropY, ((ymax - ymin) / 1000) * imgH);
 
-  const resizedDataUrl = canvas.toDataURL('image/jpeg', 0.85);
-  const base64 = resizedDataUrl.split(',')[1];
-  return { base64, mimeType: 'image/jpeg' };
+        if (cropW <= 0 || cropH <= 0) {
+          resolve(imageDataUrl);
+          return;
+        }
+
+        const canvas = document.createElement('canvas');
+        canvas.width = cropW;
+        canvas.height = cropH;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(imageDataUrl);
+          return;
+        }
+
+        ctx.drawImage(img, cropX, cropY, cropW, cropH, 0, 0, cropW, cropH);
+        resolve(canvas.toDataURL('image/jpeg', 0.92));
+      } catch {
+        resolve(imageDataUrl);
+      }
+    };
+    img.onerror = () => resolve(imageDataUrl);
+    img.src = imageDataUrl;
+  });
 }

@@ -32,3 +32,4 @@ android/captures
 android/local.properties
 *.apk
 *.aab
+.vercel

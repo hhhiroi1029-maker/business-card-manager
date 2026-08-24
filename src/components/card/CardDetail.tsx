@@ -1,24 +1,10 @@
 ﻿import React, { useState } from 'react';
 import {
-  Building2,
-  MapPin,
-  Phone,
-  Printer,
-  Mail,
-  Globe,
-  ExternalLink,
-  Edit,
-  Trash2,
-  Sheet,
-  AlertCircle,
-  FileText,
-  Sparkles,
-  ArrowLeft
+  Building2, Phone, Printer, Mail, Globe, MapPin, Edit2, Trash2,
+  ExternalLink, Sparkles, AlertCircle, Maximize2, X, Cloud
 } from 'lucide-react';
 import type { BusinessCard, AiResearch, AppSettings } from '../../types';
 import { SalesResearchPanel } from '../research/SalesResearchPanel';
-import { formatDisplayDateTime } from '../../utils/formatters';
-import { syncCardToGoogleSheets } from '../../services/googleSheetsService';
 
 interface CardDetailProps {
   card: BusinessCard | null;
@@ -26,7 +12,7 @@ interface CardDetailProps {
   settings: AppSettings;
   onEdit: (card: BusinessCard) => void;
   onDelete: (cardId: string) => void;
-  onBackMobile?: () => void;
+  onBackMobile: () => void;
   onResearchAdded: (research: AiResearch) => void;
   onDeleteResearch: (researchId: string) => void;
   onShowToast: (text: string, type?: 'success' | 'error' | 'info' | 'warning') => void;
@@ -38,325 +24,306 @@ export const CardDetail: React.FC<CardDetailProps> = ({
   settings,
   onEdit,
   onDelete,
-  onBackMobile,
   onResearchAdded,
   onDeleteResearch,
   onShowToast
 }) => {
   const [activeTab, setActiveTab] = useState<'info' | 'research'>('info');
-  const [isSyncingSheet, setIsSyncingSheet] = useState(false);
+  const [isImageModalOpen, setIsImageModalOpen] = useState(false);
 
   if (!card) {
     return (
-      <div className="h-full flex flex-col items-center justify-center p-8 text-center text-slate-400 bg-white">
-        <Building2 className="w-16 h-16 text-slate-200 mb-3 stroke-[1.2]" />
-        <h3 className="text-base font-bold text-slate-700">名刺を選択してください</h3>
-        <p className="text-xs text-slate-400 mt-1 max-w-sm">
-          左側の一覧から名刺を選択すると、詳細情報の閲覧・編集、Google Maps連携、営業リサーチAIプロンプトの生成が行えます。
+      <div className="h-full flex flex-col items-center justify-center text-slate-400 p-8 text-center bg-slate-50">
+        <Building2 className="w-16 h-16 stroke-[1.2] mb-3 text-slate-300" />
+        <h3 className="text-sm font-bold text-slate-600">名刺が選択されていません</h3>
+        <p className="text-xs text-slate-400 mt-1">
+          左側の一覧から名刺を選択するか、新しい名刺を取り込んでください。
         </p>
       </div>
     );
   }
 
-  const handleSyncToGoogleSheets = async () => {
-    if (!settings.gasWebhookUrl) {
-      onShowToast('設定画面でGoogle Apps Script Webhook URLを設定してください', 'warning');
-      return;
-    }
-
-    setIsSyncingSheet(true);
-    try {
-      await syncCardToGoogleSheets(settings.gasWebhookUrl, card);
-      onShowToast('スプレッドシートへ送信しました', 'success');
-    } catch (err: any) {
-      onShowToast(`送信エラー: ${err.message}`, 'error');
-    } finally {
-      setIsSyncingSheet(false);
-    }
-  };
-
   const handleDelete = () => {
-    if (window.confirm(`「${card.company_name} - ${card.full_name}」の名刺データを削除しますか？`)) {
+    if (window.confirm(`「${card.company_name} - ${card.full_name}」の名刺を削除しますか？`)) {
       onDelete(card.card_id);
     }
   };
 
+  const getDirectImageUrl = (url?: string | null): string => {
+    if (!url) return '';
+    if (url.includes('drive.google.com/file/d/')) {
+      const match = url.match(/drive\.google\.com\/file\/d\/([^/]+)/);
+      if (match && match[1]) {
+        return `https://drive.google.com/thumbnail?id=${match[1]}&sz=w1200`;
+      }
+    }
+    return url;
+  };
+
+  const displayImageUrl = getDirectImageUrl(card.image_url);
+
   return (
-    <div className="flex flex-col h-full bg-slate-50 overflow-y-auto">
-      <div className="sticky top-0 z-10 bg-white/95 backdrop-blur-md px-6 py-3.5 border-b border-slate-200 flex items-center justify-between shadow-xs">
-        <div className="flex items-center gap-3">
-          {onBackMobile && (
-            <button
-              onClick={onBackMobile}
-              className="md:hidden p-1.5 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-lg"
-            >
-              <ArrowLeft className="w-5 h-5" />
-            </button>
-          )}
-          <span className="font-mono text-xs font-bold text-slate-500 bg-slate-100 px-2.5 py-1 rounded-md">
+    <div className="flex flex-col h-full bg-slate-50">
+      {/* 詳細ヘッダー */}
+      <div className="p-4 sm:p-5 bg-white border-b border-slate-200/80 flex items-center justify-between shrink-0 shadow-xs">
+        <div className="flex items-center gap-2">
+          <span className="font-mono text-xs font-bold text-slate-500 bg-slate-100 px-2.5 py-1 rounded-lg">
             {card.card_id}
           </span>
           {card.ocr_status === 'NEEDS_REVIEW' && (
-            <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-amber-50 text-amber-700 border border-amber-200 flex items-center gap-1">
+            <span className="px-2 py-0.5 rounded text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200 flex items-center gap-1">
               <AlertCircle className="w-3.5 h-3.5" /> 要確認
             </span>
           )}
         </div>
 
         <div className="flex items-center gap-2">
-          {settings.gasWebhookUrl && (
-            <button
-              onClick={handleSyncToGoogleSheets}
-              disabled={isSyncingSheet}
-              className="px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors disabled:opacity-50"
-              title="Googleスプレッドシートへ送信"
-            >
-              <Sheet className="w-3.5 h-3.5" />
-              <span>{isSyncingSheet ? '送信中...' : 'Sheets送信'}</span>
-            </button>
-          )}
-
           <button
             onClick={() => onEdit(card)}
-            className="px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors"
+            className="px-3 py-1.5 text-xs font-bold text-indigo-600 hover:text-indigo-700 bg-indigo-50 hover:bg-indigo-100 rounded-xl flex items-center gap-1.5 transition-colors"
           >
-            <Edit className="w-3.5 h-3.5" />
-            <span>編集</span>
+            <Edit2 className="w-3.5 h-3.5" /> 編集
           </button>
-
           <button
             onClick={handleDelete}
-            className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
-            title="削除"
+            className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition-colors"
+            title="名刺を削除"
           >
             <Trash2 className="w-4 h-4" />
           </button>
         </div>
       </div>
 
-      <div className="bg-white border-b border-slate-200 px-6 flex gap-6">
+      {/* タブ切り替え */}
+      <div className="px-4 bg-white border-b border-slate-200 flex gap-6 shrink-0">
         <button
           onClick={() => setActiveTab('info')}
-          className={`py-3 text-sm font-bold border-b-2 flex items-center gap-2 transition-colors ${
+          className={`py-3 text-xs sm:text-sm font-bold border-b-2 transition-all flex items-center gap-2 ${
             activeTab === 'info'
               ? 'border-indigo-600 text-indigo-600'
               : 'border-transparent text-slate-500 hover:text-slate-800'
           }`}
         >
-          <Building2 className="w-4 h-4" />
-          名刺情報・連絡先
+          <Building2 className="w-4 h-4" /> 名刺情報・連絡先
         </button>
         <button
           onClick={() => setActiveTab('research')}
-          className={`py-3 text-sm font-bold border-b-2 flex items-center gap-2 transition-colors ${
+          className={`py-3 text-xs sm:text-sm font-bold border-b-2 transition-all flex items-center gap-2 ${
             activeTab === 'research'
               ? 'border-indigo-600 text-indigo-600'
               : 'border-transparent text-slate-500 hover:text-slate-800'
           }`}
         >
           <Sparkles className="w-4 h-4 text-indigo-500" />
-          営業支援AIリサーチ ({researches.length})
+          <span>営業支援AIリサーチ</span>
+          {researches.length > 0 && (
+            <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-indigo-100 text-indigo-700 font-bold">
+              {researches.length}
+            </span>
+          )}
         </button>
       </div>
 
-      <div className="p-6 max-w-4xl space-y-6">
+      {/* メインコンテンツ */}
+      <div className="flex-1 overflow-y-auto p-4 sm:p-6">
         {activeTab === 'info' ? (
-          <>
-            <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-6 relative overflow-hidden">
-              <div className="flex flex-col md:flex-row gap-6 items-start">
-                {card.image_url ? (
-                  <div className="w-full md:w-64 h-40 bg-slate-900/5 rounded-xl border border-slate-200 overflow-hidden shadow-inner shrink-0 flex items-center justify-center">
+          <div className="max-w-3xl mx-auto space-y-6">
+            {/* 名刺カードヘッダー＆画像プレビュー */}
+            <div className="bg-white rounded-2xl p-5 sm:p-6 border border-slate-200 shadow-sm flex flex-col sm:flex-row gap-5 items-start">
+              {/* 名刺画像エリア */}
+              <div className="w-full sm:w-56 aspect-[16/10] sm:aspect-[1.58/1] bg-slate-100 rounded-xl overflow-hidden border border-slate-200 shrink-0 relative group shadow-inner flex items-center justify-center">
+                {displayImageUrl ? (
+                  <>
                     <img
-                      src={card.image_url}
-                      alt={`${card.company_name} 名刺`}
-                      className="w-full h-full object-contain"
+                      src={displayImageUrl}
+                      alt={card.company_name}
+                      className="w-full h-full object-cover cursor-pointer hover:opacity-95 transition-opacity"
+                      onClick={() => setIsImageModalOpen(true)}
                     />
-                  </div>
+                    <button
+                      onClick={() => setIsImageModalOpen(true)}
+                      className="absolute inset-0 bg-slate-900/40 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white transition-opacity gap-1 text-xs font-bold"
+                    >
+                      <Maximize2 className="w-4 h-4" /> 拡大表示
+                    </button>
+                  </>
                 ) : (
-                  <div className="w-full md:w-48 h-32 bg-slate-100 rounded-xl border border-dashed border-slate-300 flex flex-col items-center justify-center text-slate-400 shrink-0">
-                    <Building2 className="w-8 h-8 mb-1" />
-                    <span className="text-[11px]">画像なし</span>
+                  <div className="flex flex-col items-center justify-center text-slate-400 p-4 text-center">
+                    <Building2 className="w-8 h-8 mb-1 opacity-40" />
+                    <span className="text-[11px] font-medium">画像なし</span>
                   </div>
                 )}
+              </div>
 
-                <div className="flex-1 min-w-0 space-y-3">
-                  <div>
-                    {card.company_kana && (
-                      <p className="text-xs text-slate-400 font-medium tracking-wide">
-                        {card.company_kana}
-                      </p>
+              {/* 会社名・氏名情報 */}
+              <div className="flex-1 min-w-0 space-y-2 w-full">
+                <div>
+                  <h2 className="text-lg sm:text-xl font-black text-slate-900 leading-snug break-words">
+                    {card.company_name}
+                  </h2>
+                  {card.company_kana && (
+                    <p className="text-xs text-slate-400 mt-0.5">{card.company_kana}</p>
+                  )}
+                </div>
+
+                <div className="pt-1">
+                  {(card.department || card.position) && (
+                    <p className="text-xs sm:text-sm font-semibold text-slate-600 break-words">
+                      {[card.department, card.position].filter(Boolean).join(' ')}
+                    </p>
+                  )}
+                  <div className="flex items-baseline gap-2 mt-1">
+                    <h3 className="text-lg sm:text-xl font-black text-slate-900">
+                      {card.full_name}
+                    </h3>
+                    {card.full_name_kana && (
+                      <span className="text-xs text-slate-400 font-medium">
+                        ({card.full_name_kana})
+                      </span>
                     )}
-                    <h2 className="text-xl sm:text-2xl font-black text-slate-900 leading-tight">
-                      {card.company_name}
-                    </h2>
-                  </div>
-
-                  <div className="pt-1">
-                    {(card.department || card.position) && (
-                      <p className="text-xs sm:text-sm font-semibold text-slate-600">
-                        {[card.department, card.position].filter(Boolean).join(' ')}
-                      </p>
-                    )}
-                    <div className="flex items-baseline gap-3 mt-1">
-                      <h3 className="text-lg sm:text-xl font-bold text-slate-800">
-                        {card.full_name}
-                      </h3>
-                      {card.full_name_kana && (
-                        <span className="text-xs text-slate-400">({card.full_name_kana})</span>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-2 pt-2 text-[11px] text-slate-400">
-                    <span>取込元: {card.input_source}</span>
-                    <span>•</span>
-                    <span>登録: {formatDisplayDateTime(card.created_at)}</span>
                   </div>
                 </div>
+
+                {card.image_url?.includes('drive.google.com') && (
+                  <div className="pt-1">
+                    <a
+                      href={card.image_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-2.5 py-1 rounded-lg transition-colors"
+                    >
+                      <Cloud className="w-3.5 h-3.5" /> Google Driveで元画像を開く
+                      <ExternalLink className="w-3 h-3 ml-0.5" />
+                    </a>
+                  </div>
+                )}
               </div>
             </div>
 
+            {/* 連絡先・詳細情報グリッド */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {/* 住所 & Google Maps連携 */}
-              <div className="bg-white rounded-xl border border-slate-200/80 p-4 space-y-2 shadow-2xs">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-slate-500 flex items-center gap-1.5">
-                    <MapPin className="w-4 h-4 text-rose-500" />
-                    所在地・マップ
+              {/* 住所 */}
+              <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs space-y-1.5 md:col-span-2">
+                <div className="flex items-center justify-between text-xs font-bold text-slate-400">
+                  <span className="flex items-center gap-1.5">
+                    <MapPin className="w-4 h-4 text-indigo-600" /> 所在地 / 住所
                   </span>
-                  {card.address && (
+                  {card.map_url && (
                     <a
-                      href={card.map_url || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(card.address)}`}
+                      href={card.map_url}
                       target="_blank"
-                      rel="noreferrer"
-                      className="text-xs font-semibold text-indigo-600 hover:text-indigo-800 flex items-center gap-1"
+                      rel="noopener noreferrer"
+                      className="text-indigo-600 hover:underline flex items-center gap-1 text-[11px]"
                     >
                       Google Maps で開く <ExternalLink className="w-3 h-3" />
                     </a>
                   )}
                 </div>
-                <div>
-                  {card.postal_code && (
-                    <p className="text-xs font-mono text-slate-500">〒{card.postal_code}</p>
-                  )}
-                  <p className="text-sm font-medium text-slate-800 mt-0.5">
-                    {card.address || '（住所未登録）'}
-                  </p>
-                </div>
+                <p className="text-xs sm:text-sm font-semibold text-slate-800 break-words pl-5">
+                  {card.postal_code && <span className="font-mono mr-2">〒{card.postal_code}</span>}
+                  {card.address || '未登録'}
+                </p>
               </div>
 
-              {/* 電話番号 & FAX番号 */}
-              <div className="bg-white rounded-xl border border-slate-200/80 p-4 space-y-2 shadow-2xs">
-                <span className="text-xs font-bold text-slate-500 flex items-center gap-1.5">
-                  <Phone className="w-4 h-4 text-emerald-600" />
-                  電話番号 / FAX
+              {/* 電話番号・FAX */}
+              <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs space-y-2">
+                <span className="text-xs font-bold text-slate-400 flex items-center gap-1.5">
+                  <Phone className="w-4 h-4 text-emerald-600" /> 電話番号 / FAX
                 </span>
-                <div className="space-y-1.5">
-                  {card.tel_company ? (
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="text-slate-500">代表TEL:</span>
-                      <a
-                        href={`tel:${card.tel_company}`}
-                        className="font-bold text-slate-800 hover:text-indigo-600 font-mono"
-                      >
+                <div className="space-y-1 pl-5 text-xs sm:text-sm">
+                  {card.tel_company && (
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-500 text-xs">代表TEL:</span>
+                      <a href={`tel:${card.tel_company}`} className="font-mono font-bold text-slate-800 hover:text-indigo-600">
                         {card.tel_company}
                       </a>
                     </div>
-                  ) : null}
-
-                  {card.tel_direct ? (
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="text-slate-500">直通/携帯:</span>
-                      <a
-                        href={`tel:${card.tel_direct}`}
-                        className="font-bold text-slate-800 hover:text-indigo-600 font-mono"
-                      >
+                  )}
+                  {card.tel_direct && (
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-500 text-xs">直通/携帯:</span>
+                      <a href={`tel:${card.tel_direct}`} className="font-mono font-bold text-indigo-600 hover:underline">
                         {card.tel_direct}
                       </a>
                     </div>
-                  ) : null}
-
-                  {card.fax ? (
-                    <div className="flex items-center justify-between text-xs pt-0.5">
-                      <span className="text-slate-500 flex items-center gap-1">
-                        <Printer className="w-3 h-3 text-slate-400" />
-                        FAX:
+                  )}
+                  {card.fax && (
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-500 text-xs flex items-center gap-1">
+                        <Printer className="w-3 h-3 text-slate-400" /> FAX:
                       </span>
-                      <span className="font-bold text-slate-800 font-mono">{card.fax}</span>
+                      <span className="font-mono font-bold text-slate-800">{card.fax}</span>
                     </div>
-                  ) : null}
-
-                  {!card.tel_company && !card.tel_direct && !card.fax && (
-                    <p className="text-xs text-slate-400">（電話・FAX番号未登録）</p>
                   )}
                 </div>
               </div>
 
-              {/* メールアドレス */}
-              <div className="bg-white rounded-xl border border-slate-200/80 p-4 space-y-2 shadow-2xs">
-                <span className="text-xs font-bold text-slate-500 flex items-center gap-1.5">
-                  <Mail className="w-4 h-4 text-blue-500" />
-                  メールアドレス
+              {/* メール & Webサイト */}
+              <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs space-y-2">
+                <span className="text-xs font-bold text-slate-400 flex items-center gap-1.5">
+                  <Mail className="w-4 h-4 text-violet-600" /> メール / Webサイト
                 </span>
-                <div>
+                <div className="space-y-1.5 pl-5 text-xs sm:text-sm">
                   {card.email ? (
-                    <a
-                      href={`mailto:${card.email}`}
-                      className="text-xs sm:text-sm font-semibold text-indigo-600 hover:underline break-all block"
-                    >
-                      {card.email}
-                    </a>
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-500 text-xs">Mail:</span>
+                      <a href={`mailto:${card.email}`} className="font-bold text-indigo-600 hover:underline truncate max-w-[200px]">
+                        {card.email}
+                      </a>
+                    </div>
                   ) : (
-                    <p className="text-xs text-slate-400">（メールアドレス未登録）</p>
+                    <span className="text-xs text-slate-400">メール未登録</span>
                   )}
-                </div>
-              </div>
-
-              {/* WebサイトURL */}
-              <div className="bg-white rounded-xl border border-slate-200/80 p-4 space-y-2 shadow-2xs">
-                <span className="text-xs font-bold text-slate-500 flex items-center gap-1.5">
-                  <Globe className="w-4 h-4 text-violet-500" />
-                  Webサイト
-                </span>
-                <div>
-                  {card.website_url ? (
-                    <a
-                      href={card.website_url.startsWith('http') ? card.website_url : `https://${card.website_url}`}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="text-xs sm:text-sm font-semibold text-indigo-600 hover:underline flex items-center gap-1 truncate"
-                    >
-                      <span className="truncate">{card.website_url}</span>
-                      <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-                    </a>
-                  ) : (
-                    <p className="text-xs text-slate-400">（Webサイト未登録）</p>
+                  {card.website_url && (
+                    <div className="flex items-center justify-between pt-1 border-t border-slate-100">
+                      <span className="text-slate-500 text-xs flex items-center gap-1">
+                        <Globe className="w-3 h-3 text-slate-400" /> Web:
+                      </span>
+                      <a href={card.website_url} target="_blank" rel="noopener noreferrer" className="font-bold text-slate-700 hover:text-indigo-600 flex items-center gap-1 truncate max-w-[200px] text-xs">
+                        {card.website_url.replace(/^https?:\/\//, '')}
+                        <ExternalLink className="w-3 h-3 shrink-0" />
+                      </a>
+                    </div>
                   )}
                 </div>
               </div>
             </div>
-
-            <div className="bg-white rounded-xl border border-slate-200/80 p-4 space-y-2 shadow-2xs">
-              <span className="text-xs font-bold text-slate-500 flex items-center gap-1.5">
-                <FileText className="w-4 h-4 text-slate-400" />
-                面談メモ・備考
-              </span>
-              <p className="text-xs sm:text-sm text-slate-700 whitespace-pre-wrap leading-relaxed">
-                {card.memo || '（面談メモはありません。編集ボタンより追加できます）'}
-              </p>
-            </div>
-          </>
+          </div>
         ) : (
-          <SalesResearchPanel
-            card={card}
-            researches={researches}
-            settings={settings}
-            onResearchAdded={onResearchAdded}
-            onDeleteResearch={onDeleteResearch}
-            onShowToast={onShowToast}
-          />
+          <div className="max-w-3xl mx-auto">
+            <SalesResearchPanel
+              card={card}
+              researches={researches}
+              settings={settings}
+              onResearchAdded={onResearchAdded}
+              onDeleteResearch={onDeleteResearch}
+              onShowToast={onShowToast}
+            />
+          </div>
         )}
       </div>
+
+      {/* 画像拡大モーダル */}
+      {isImageModalOpen && displayImageUrl && (
+        <div
+          onClick={() => setIsImageModalOpen(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md animate-fade-in cursor-zoom-out"
+        >
+          <div className="relative max-w-4xl w-full max-h-[90vh] flex items-center justify-center">
+            <img
+              src={displayImageUrl}
+              alt={card.company_name}
+              className="max-w-full max-h-[85vh] object-contain rounded-2xl shadow-2xl border border-white/20"
+            />
+            <button
+              onClick={() => setIsImageModalOpen(false)}
+              className="absolute top-4 right-4 p-2 bg-slate-900/80 hover:bg-slate-900 text-white rounded-full transition-colors"
+            >
+              <X className="w-6 h-6" />
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

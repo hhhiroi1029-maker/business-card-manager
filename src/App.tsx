@@ -3,7 +3,6 @@ import type { BusinessCard, AiResearch, AppSettings, ToastMessage } from './type
 import {
   getAllCards,
   getResearchesByCardId,
-  addCard,
   addMultipleCards,
   updateCard,
   deleteCard,
@@ -23,7 +22,8 @@ import { ScannerModal } from './components/scanner/ScannerModal';
 import { SettingsModal } from './components/common/SettingsModal';
 import { ExportImportModal } from './components/common/ExportImportModal';
 import { ToastContainer } from './components/common/Toast';
-import { syncCardToGoogleSheets, fetchCardsFromGoogleSheets } from './services/googleSheetsService';
+import { syncCardsBulkToGoogleSheets, fetchCardsFromGoogleSheets } from './services/googleSheetsService';
+import { generateCardId } from './utils/idGenerator';
 
 export const App: React.FC = () => {
   const [cards, setCards] = useState<BusinessCard[]>([]);
@@ -31,7 +31,6 @@ export const App: React.FC = () => {
   const [researches, setResearches] = useState<AiResearch[]>([]);
   const [settings, setSettings] = useState<AppSettings>(loadAppSettings);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
   const [isCloudSyncing, setIsCloudSyncing] = useState(false);
 
   const [isScannerOpen, setIsScannerOpen] = useState(false);
@@ -39,7 +38,6 @@ export const App: React.FC = () => {
   const [editingCard, setEditingCard] = useState<BusinessCard | null>(null);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isExportImportOpen, setIsExportImportOpen] = useState(false);
-
   const [showMobileDetail, setShowMobileDetail] = useState(false);
 
   const isMobile = isMobileEnvironment();
@@ -48,9 +46,10 @@ export const App: React.FC = () => {
     (text: string, type: 'success' | 'error' | 'info' | 'warning' = 'info') => {
       const id = `${Date.now()}-${Math.random()}`;
       setToasts(prev => [...prev, { id, text, type }]);
+      const duration = type === 'error' ? 15000 : type === 'warning' ? 8000 : 4000;
       setTimeout(() => {
         setToasts(prev => prev.filter(t => t.id !== id));
-      }, 3500);
+      }, duration);
     },
     []
   );
@@ -64,7 +63,6 @@ export const App: React.FC = () => {
       await initializeDatabase();
       let allCards = await getAllCards();
 
-      // GAS Webhook が設定されており、モバイルまたはクラウド同期の場合、スプレッドシートから最新データをフェッチ
       if (settings.gasWebhookUrl && (shouldSkipLocalStorage() || allCards.length === 0)) {
         try {
           setIsCloudSyncing(true);
@@ -96,8 +94,6 @@ export const App: React.FC = () => {
     } catch (err) {
       console.error('データ読み込みエラー:', err);
       showToast('データの読み込みに失敗しました', 'error');
-    } finally {
-      setIsLoading(false);
     }
   }, [settings.gasWebhookUrl, showToast]);
 
@@ -118,87 +114,63 @@ export const App: React.FC = () => {
     setShowMobileDetail(true);
   };
 
-  // 名刺追加（スキャン結果等：画像はGoogle Driveへアップロードしローカルには保持しない）
-  const handleCardsAdded = async (newCards: BusinessCard[]) => {
-    const processedCards: BusinessCard[] = [];
-
-    for (const card of newCards) {
-      let finalCard = { ...card };
-      const originalImageBase64 = card.image_url;
-
-      // Google Apps Script が設定されている場合、画像をGoogle Driveへ送信してDrive URLを取得
-      if (settings.gasWebhookUrl) {
-        try {
-          showToast(`「${card.company_name}」の画像をGoogle Driveへ保存中...`, 'info');
-          const syncRes = await syncCardToGoogleSheets(
-            settings.gasWebhookUrl,
-            finalCard,
-            originalImageBase64
-          );
-          if (syncRes.driveImageUrl) {
-            finalCard.image_url = syncRes.driveImageUrl;
-          } else {
-            finalCard.image_url = null; // ローカルにはBase64を保持しない
-          }
-        } catch (err) {
-          console.error('Drive save error:', err);
-          finalCard.image_url = null;
-        }
-      } else {
-        // GAS未設定の場合はローカルにも保存しない（null）
-        finalCard.image_url = null;
-      }
-
-      processedCards.push(finalCard);
-    }
-
-    await addMultipleCards(processedCards);
-    await loadData();
-    if (processedCards.length > 0) {
-      setSelectedCard(processedCards[0]);
-    }
-    showToast(`${processedCards.length}件の名刺をGoogle Drive & クラウドへ保存しました`, 'success');
+  const handleCreateNewCard = () => {
+    const now = new Date().toISOString().replace('T', ' ').substring(0, 19);
+    const newBlankCard: BusinessCard = {
+      card_id: generateCardId(cards.length),
+      company_name: '',
+      full_name: '',
+      input_source: 'MANUAL',
+      ocr_status: 'COMPLETED',
+      created_at: now,
+      updated_at: now
+    };
+    setEditingCard(newBlankCard);
+    setIsEditModalOpen(true);
   };
 
-  const handleSaveCard = async (card: BusinessCard) => {
-    const isNew = !cards.some(c => c.card_id === card.card_id);
-    const cleanCard = { ...card };
-    if (cleanCard.image_url?.startsWith('data:image')) {
-      cleanCard.image_url = null;
+  const handleCardsAdded = async (newCards: BusinessCard[]) => {
+    if (settings.gasWebhookUrl) {
+      try {
+        showToast(`名刺 ${newCards.length} 件をGoogle Drive & スプレッドシートへ送信中...`, 'info');
+        await syncCardsBulkToGoogleSheets(settings.gasWebhookUrl, newCards);
+        showToast(`Google Drive & スプレッドシートに保存完了しました！`, 'success');
+      } catch (err: any) {
+        console.error('クラウド同期エラー:', err);
+      }
     }
 
-    if (isNew) {
-      await addCard(cleanCard);
-      showToast('名刺を新規登録しました', 'success');
-      if (settings.autoSyncGoogleSheets && settings.gasWebhookUrl) {
-        syncCardToGoogleSheets(settings.gasWebhookUrl, cleanCard, card.image_url);
-      }
-    } else {
-      await updateCard(cleanCard);
-      showToast('名刺情報を更新しました', 'success');
-      if (settings.autoSyncGoogleSheets && settings.gasWebhookUrl) {
-        syncCardToGoogleSheets(settings.gasWebhookUrl, cleanCard, card.image_url);
-      }
+    await addMultipleCards(newCards);
+    await loadData();
+    if (newCards.length > 0) {
+      setSelectedCard(newCards[0]);
+    }
+  };
+
+  const handleSaveEditedCard = async (updated: BusinessCard) => {
+    await updateCard(updated);
+    if (settings.gasWebhookUrl) {
+      syncCardsBulkToGoogleSheets(settings.gasWebhookUrl, [updated]).catch(console.error);
     }
     await loadData();
-    setSelectedCard(cleanCard);
+    setSelectedCard(updated);
+    setIsEditModalOpen(false);
+    showToast('名刺情報を更新しました', 'success');
   };
 
   const handleDeleteCard = async (cardId: string) => {
     await deleteCard(cardId);
-    showToast('名刺を削除しました', 'info');
-    setShowMobileDetail(false);
     await loadData();
-  };
-
-  const handleResearchAdded = (newResearch: AiResearch) => {
-    setResearches(prev => [newResearch, ...prev]);
+    showToast('名刺を削除しました', 'info');
   };
 
   const handleDeleteResearch = async (researchId: string) => {
     await deleteAiResearch(researchId);
-    setResearches(prev => prev.filter(r => r.research_id !== researchId));
-    showToast('調査ログを削除しました', 'info');
+    if (selectedCard) {
+      const updated = await getResearchesByCardId(selectedCard.card_id);
+      setResearches(updated);
+    }
+    showToast('AI調査ログを削除しました', 'info');
   };
 
   const handleSaveSettings = (newSettings: AppSettings) => {
@@ -207,26 +179,8 @@ export const App: React.FC = () => {
     showToast('設定を保存しました', 'success');
   };
 
-  const handleOpenManualCreate = () => {
-    setEditingCard(null);
-    setIsEditModalOpen(true);
-  };
-
-  const handleOpenEdit = (card: BusinessCard) => {
-    setEditingCard(card);
-    setIsEditModalOpen(true);
-  };
-
-  if (isLoading) {
-    return (
-      <div className="min-h-screen bg-slate-100 flex items-center justify-center">
-        <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-indigo-600"></div>
-      </div>
-    );
-  }
-
   return (
-    <div className="min-h-screen flex flex-col bg-slate-100 font-sans pb-16 sm:pb-0">
+    <div className="min-h-screen bg-slate-100 flex flex-col font-sans text-slate-800">
       <Header
         totalCardsCount={cards.length}
         settings={settings}
@@ -236,50 +190,48 @@ export const App: React.FC = () => {
         onOpenSettings={() => setIsSettingsOpen(true)}
         onOpenExportImport={() => setIsExportImportOpen(true)}
         onOpenScanner={() => setIsScannerOpen(true)}
-        onOpenManualCreate={handleOpenManualCreate}
+        onOpenManualCreate={handleCreateNewCard}
       />
 
-      <main className="flex-1 max-w-7xl w-full mx-auto p-2 sm:p-4 md:p-6 overflow-hidden flex">
-        <div className="w-full h-[calc(100vh-5rem)] bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-hidden flex flex-col md:flex-row">
-          <div
-            className={`w-full md:w-80 lg:w-96 h-full shrink-0 ${
-              showMobileDetail ? 'hidden md:flex' : 'flex'
-            }`}
-          >
-            <CardList
-              cards={cards}
-              selectedCard={selectedCard}
-              onSelectCard={handleSelectCard}
-              onOpenScanner={() => setIsScannerOpen(true)}
-              onOpenManualCreate={handleOpenManualCreate}
-            />
-          </div>
-
-          <div
-            className={`flex-1 h-full overflow-hidden ${
-              showMobileDetail ? 'flex flex-col' : 'hidden md:flex flex-col'
-            }`}
-          >
-            <CardDetail
-              card={selectedCard}
-              researches={researches}
-              settings={settings}
-              onEdit={handleOpenEdit}
-              onDelete={handleDeleteCard}
-              onBackMobile={() => setShowMobileDetail(false)}
-              onResearchAdded={handleResearchAdded}
-              onDeleteResearch={handleDeleteResearch}
-              onShowToast={showToast}
-            />
-          </div>
+      <div className="flex-1 flex overflow-hidden">
+        <div className={`w-full md:w-96 md:border-r border-slate-200 flex flex-col ${isMobile && showMobileDetail ? 'hidden' : 'flex'}`}>
+          <CardList
+            cards={cards}
+            selectedCard={selectedCard}
+            onSelectCard={handleSelectCard}
+            onOpenScanner={() => setIsScannerOpen(true)}
+            onOpenManualCreate={handleCreateNewCard}
+          />
         </div>
-      </main>
+
+        <div className={`flex-1 overflow-y-auto bg-slate-50 ${isMobile && !showMobileDetail ? 'hidden' : 'block'}`}>
+          <CardDetail
+            card={selectedCard}
+            researches={researches}
+            settings={settings}
+            onEdit={(card: BusinessCard) => {
+              setEditingCard(card);
+              setIsEditModalOpen(true);
+            }}
+            onDelete={handleDeleteCard}
+            onBackMobile={() => setShowMobileDetail(false)}
+            onResearchAdded={async () => {
+              if (selectedCard) {
+                const list = await getResearchesByCardId(selectedCard.card_id);
+                setResearches(list);
+              }
+            }}
+            onDeleteResearch={handleDeleteResearch}
+            onShowToast={showToast}
+          />
+        </div>
+      </div>
 
       <TabBar
         onOpenScanner={() => setIsScannerOpen(true)}
         onOpenSettings={() => setIsSettingsOpen(true)}
         onOpenExportImport={() => setIsExportImportOpen(true)}
-        onOpenManualCreate={handleOpenManualCreate}
+        onOpenManualCreate={handleCreateNewCard}
       />
 
       <ScannerModal
@@ -290,12 +242,14 @@ export const App: React.FC = () => {
         onShowToast={showToast}
       />
 
-      <CardEditModal
-        isOpen={isEditModalOpen}
-        onClose={() => setIsEditModalOpen(false)}
-        card={editingCard}
-        onSave={handleSaveCard}
-      />
+      {editingCard && (
+        <CardEditModal
+          isOpen={isEditModalOpen}
+          card={editingCard}
+          onClose={() => setIsEditModalOpen(false)}
+          onSave={handleSaveEditedCard}
+        />
+      )}
 
       <SettingsModal
         isOpen={isSettingsOpen}

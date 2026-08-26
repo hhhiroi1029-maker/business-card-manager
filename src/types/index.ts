@@ -1,4 +1,4 @@
-﻿// 名刺管理アプリ 型定義
+// 名刺管理アプリ 型定義
 
 // 名刺レコード型 (cards テーブル準拠)
 export interface BusinessCard {
@@ -30,7 +30,7 @@ export interface BusinessCard {
 export interface AiResearch {
   research_id: string; // RES-YYYYMMDD-XXXX (PK)
   card_id: string; // 名刺ID (FK)
-  prompt_type: 'COMPANY_OVERVIEW' | 'INDUSTRY_PAIN_POINTS' | 'APPROACH_MAIL'; // プロンプト種別
+  prompt_type: 'COMPANY_OVERVIEW' | 'INDUSTRY_PAIN_POINTS' | 'APPROACH_MAIL' | 'CUSTOM'; // プロンプト種別
   generated_prompt: string; // 生成プロンプト全文
   ai_response?: string | null; // AI調査結果テキスト
   created_at: string; // 実行日時 (YYYY-MM-DD HH:mm:ss)

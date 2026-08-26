@@ -1,15 +1,17 @@
-﻿import React, { useState } from 'react';
-import { History, Trash2, Copy, Check, ChevronDown, ChevronUp, Bot } from 'lucide-react';
-import type { AiResearch } from '../../types';
-import { formatDisplayDateTime } from '../../utils/formatters';
+import React, { useState } from 'react';
+import { History, Trash2, Copy, Check, ChevronDown, ChevronUp, Bot, Mail, ExternalLink } from 'lucide-react';
+import type { AiResearch, BusinessCard } from '../../types';
+import { formatDisplayDateTime, generateOutlookWebUrl } from '../../utils/formatters';
 
 interface ResearchHistoryProps {
+  card?: BusinessCard;
   researches: AiResearch[];
   onDeleteResearch: (researchId: string) => void;
   onShowToast: (text: string, type?: 'success' | 'error' | 'info' | 'warning') => void;
 }
 
 export const ResearchHistory: React.FC<ResearchHistoryProps> = ({
+  card,
   researches,
   onDeleteResearch,
   onShowToast
@@ -34,6 +36,7 @@ export const ResearchHistory: React.FC<ResearchHistoryProps> = ({
       case 'COMPANY_OVERVIEW': return '企業分析・最新動向';
       case 'INDUSTRY_PAIN_POINTS': return '業界課題・仮説出し';
       case 'APPROACH_MAIL': return 'アプローチメール案';
+      case 'CUSTOM': return 'カスタム自由入力リサーチ';
       default: return '営業リサーチ';
     }
   };
@@ -57,6 +60,10 @@ export const ResearchHistory: React.FC<ResearchHistoryProps> = ({
       <div className="space-y-2.5">
         {researches.map(item => {
           const isExpanded = expandedId === item.research_id;
+          const isMailType = item.prompt_type === 'APPROACH_MAIL';
+          const emailSubject = card ? `【ご挨拶】${card.company_name} ${card.full_name}様` : 'ご挨拶';
+          const outlookUrl = generateOutlookWebUrl(card?.email, emailSubject, item.ai_response || '');
+
           return (
             <div
               key={item.research_id}
@@ -64,7 +71,7 @@ export const ResearchHistory: React.FC<ResearchHistoryProps> = ({
             >
               <div
                 onClick={() => setExpandedId(isExpanded ? null : item.research_id)}
-                className="p-3 bg-slate-50/80 hover:bg-slate-100/80 cursor-pointer flex items-center justify-between transition-colors"
+                className="p-3 bg-slate-50/70 hover:bg-slate-100/70 cursor-pointer flex items-center justify-between transition-colors"
               >
                 <div className="flex items-center gap-2 min-w-0">
                   <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-indigo-100 text-indigo-800">
@@ -107,18 +114,32 @@ export const ResearchHistory: React.FC<ResearchHistoryProps> = ({
                       <label className="text-[10px] font-bold text-indigo-600 uppercase tracking-wider">
                         AI調査結果
                       </label>
-                      <button
-                        type="button"
-                        onClick={() => handleCopy(item.research_id, item.ai_response || '')}
-                        className="text-[11px] font-semibold text-slate-600 hover:text-indigo-600 flex items-center gap-1"
-                      >
-                        {copiedId === item.research_id ? (
-                          <Check className="w-3 h-3 text-emerald-600" />
-                        ) : (
-                          <Copy className="w-3 h-3" />
+                      <div className="flex items-center gap-2">
+                        {isMailType && card?.email && (
+                          <a
+                            href={outlookUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="px-2.5 py-1 text-[11px] font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-md flex items-center gap-1 shadow-xs transition-colors"
+                          >
+                            <Mail className="w-3 h-3" />
+                            <span>Outlook(Web)でメール作成</span>
+                            <ExternalLink className="w-2.5 h-2.5 opacity-80" />
+                          </a>
                         )}
-                        {copiedId === item.research_id ? 'コピー済' : 'コピー'}
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => handleCopy(item.research_id, item.ai_response || '')}
+                          className="px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:text-indigo-600 bg-slate-100 hover:bg-slate-200 rounded-md flex items-center gap-1 transition-colors"
+                        >
+                          {copiedId === item.research_id ? (
+                            <Check className="w-3 h-3 text-emerald-600" />
+                          ) : (
+                            <Copy className="w-3 h-3" />
+                          )}
+                          {copiedId === item.research_id ? 'コピー済' : 'コピー'}
+                        </button>
+                      </div>
                     </div>
                     <div className="p-3 bg-indigo-50/40 border border-indigo-100 rounded-lg text-slate-800 whitespace-pre-wrap leading-relaxed">
                       {item.ai_response || '(調査結果なし)'}

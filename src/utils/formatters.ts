@@ -1,4 +1,4 @@
-﻿// 各種フォーマッターおよびURL生成ユーティリティ
+// 各種フォーマッターおよびURL生成ユーティリティ
 
 /**
  * 住所からGoogle Maps検索URLを生成する
@@ -6,6 +6,37 @@
 export function generateGoogleMapsUrl(address: string | null | undefined): string {
   if (!address || !address.trim()) return '';
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address.trim())}`;
+}
+
+/**
+ * Web版 Outlook (Outlook on the Web) の新規メール作成 URL を生成
+ */
+export function generateOutlookWebUrl(
+  email: string | null | undefined,
+  subject?: string,
+  body?: string
+): string {
+  if (!email || !email.trim()) return '';
+  const cleanEmail = email.trim();
+  let url = `https://outlook.office.com/mail/deeplink/compose?to=${encodeURIComponent(cleanEmail)}`;
+  if (subject && subject.trim()) {
+    url += `&subject=${encodeURIComponent(subject.trim())}`;
+  }
+  if (body && body.trim()) {
+    url += `&body=${encodeURIComponent(body.trim())}`;
+  }
+  return url;
+}
+
+/**
+ * Web版 Outlook (Outlook on the Web) の検索 URL を生成
+ */
+export function generateOutlookWebSearchUrl(query: string | null | undefined): string {
+  if (!query || !query.trim()) {
+    return 'https://outlook.office.com/mail/';
+  }
+  const encoded = encodeURIComponent(query.trim());
+  return `https://outlook.office.com/mail/0/search?query=${encoded}`;
 }
 
 /**

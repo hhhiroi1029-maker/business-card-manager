@@ -1,18 +1,17 @@
-﻿import type { GeminiOcrResponse } from '../types';
+import type { GeminiOcrResponse, BusinessCard } from '../types';
 
 const OCR_SYSTEM_INSTRUCTION = `あなたは日本国内のビジネス名刺を文字認識・構造化し、名刺の正確な輪郭を切り出す最高性能のAI-OCRエンジンです。
-入力された画像/PDFに写っている名刺を識別し、各名刺の情報と正確な四隅のバウンディングボックスをJSON配列（cards）として出力してください。
+入力された画像/PDFに写っている名刺をすべて識別し、各名刺の情報と正確な四隅のバウンディングボックスをJSON配列（cards）として出力してください。
 
 【重要：box_2d の指定ルール】
 - box_2d: [ymin, xmin, ymax, xmax] (0〜1000の整数)
-- 机、背景、余白、影を一切含めず、名刺の紙の境界線（四隅の角）のみをぴったりタイトに囲む座標を出力してください。
-- 画像全体 [0, 0, 1000, 1000] ではなく、名刺が存在する実際の領域を正確に切り出してください。
+- 机、背景、用紙の余白を一切含めず、名刺の紙の四角形（外枠）のみをタイトに囲む座標を出力してください。
 
-【テキスト抽出ルール】
+【抽出ルール】
 1. 会社名、氏名、住所、TEL、FAX、メール、役職、部署を正確に抽出。
 2. 必ず指定されたJSONフォーマットのみを出力してください。`;
 
-const OCR_USER_PROMPT = `名刺の四隅の輪郭（box_2d）を背景余白なしでタイトに検出し、テキスト情報を抽出してJSONで出力してください。`;
+const OCR_USER_PROMPT = `名刺の四隅の輪郭（box_2d）を余白なしでタイトに検出し、テキスト情報を抽出してJSONで出力してください。`;
 
 const OCR_RESPONSE_SCHEMA = {
   type: 'object',
@@ -52,10 +51,27 @@ const OCR_RESPONSE_SCHEMA = {
   required: ['cards']
 };
 
+const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+
+// Gemini 3.7 / 3.6 / 3.5 / 3.0 / 2.5 / 2.0 の全世代フォールバックリスト
+const ACTIVE_FALLBACK_MODELS = [
+  'gemini-3.7-flash',
+  'gemini-3.7-pro',
+  'gemini-3.6-flash',
+  'gemini-3.6-pro',
+  'gemini-3.5-flash',
+  'gemini-3.5-pro',
+  'gemini-3.0-flash',
+  'gemini-3.0-pro',
+  'gemini-2.5-flash',
+  'gemini-2.5-pro',
+  'gemini-2.0-flash'
+];
+
 export async function analyzeBusinessCardsWithGemini(
   base64Data: string,
   apiKey?: string,
-  modelName: string = 'gemini-2.5-flash',
+  modelName: string = 'gemini-3.7-flash',
   mimeType: string = 'image/jpeg',
   onLog?: (msg: string) => void
 ): Promise<GeminiOcrResponse> {
@@ -74,84 +90,183 @@ export async function analyzeBusinessCardsWithGemini(
     rawBase64 = base64Data.split(',')[1];
   }
 
-  log(`🌐 Google Gemini API (${modelName}) へ高精度解析リクエスト送信中...`);
+  const modelsToTry = [modelName, ...ACTIVE_FALLBACK_MODELS].filter(
+    (v, i, a) => v && a.indexOf(v) === i
+  );
 
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${apiKey.trim()}`;
+  let lastError: any = null;
 
-  const requestBody = {
-    systemInstruction: { parts: [{ text: OCR_SYSTEM_INSTRUCTION }] },
-    contents: [
-      {
-        role: 'user',
-        parts: [
-          { text: OCR_USER_PROMPT },
-          {
-            inlineData: {
-              mimeType: mimeType,
-              data: rawBase64
+  for (let i = 0; i < modelsToTry.length; i++) {
+    const currentModel = modelsToTry[i];
+    log(`🌐 Google Gemini API (${currentModel}) へ解析リクエスト送信中...`);
+
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${currentModel}:generateContent?key=${apiKey.trim()}`;
+
+    const requestBody = {
+      systemInstruction: { parts: [{ text: OCR_SYSTEM_INSTRUCTION }] },
+      contents: [
+        {
+          role: 'user',
+          parts: [
+            { text: OCR_USER_PROMPT },
+            {
+              inlineData: {
+                mimeType: mimeType,
+                data: rawBase64
+              }
             }
-          }
-        ]
+          ]
+        }
+      ],
+      generationConfig: {
+        temperature: 0.1,
+        responseMimeType: 'application/json',
+        responseSchema: OCR_RESPONSE_SCHEMA
       }
-    ],
-    generationConfig: {
-      temperature: 0.1,
-      responseMimeType: 'application/json',
-      responseSchema: OCR_RESPONSE_SCHEMA
+    };
+
+    try {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(requestBody)
+      });
+
+      if (res.status === 503 || res.status === 429 || res.status === 500) {
+        log(`⚠️ ${currentModel} が混雑中 (${res.status}) のため、安定モデルへ自動切替します...`);
+        await delay(600);
+        continue;
+      }
+
+      if (!res.ok) {
+        const errText = await res.text();
+        throw new Error(`Gemini API エラー (${res.status}): ${errText}`);
+      }
+
+      const data = await res.json();
+      const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (!rawText) throw new Error('APIから応答がありませんでした。');
+
+      log(`✅ Gemini AI (${currentModel}) による輪郭検出＆認識が完了しました！`);
+      return JSON.parse(rawText) as GeminiOcrResponse;
+    } catch (err: any) {
+      lastError = err;
+      if (i < modelsToTry.length - 1) {
+        log(`🔄 安定モデル ${modelsToTry[i + 1]} で自動再試行中...`);
+        await delay(400);
+      }
     }
-  };
-
-  const res = await fetch(endpoint, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(requestBody)
-  });
-
-  if (!res.ok) {
-    const errText = await res.text();
-    log(`❌ APIエラー (${res.status}): ${errText}`);
-    throw new Error(`Gemini API エラー (${res.status}): ${errText}`);
   }
 
-  const data = await res.json();
-  const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-  if (!rawText) throw new Error('APIから応答がありませんでした。');
-
-  log('✅ Gemini AI による輪郭検出＆テキスト認識が完了しました');
-  return JSON.parse(rawText) as GeminiOcrResponse;
+  throw lastError || new Error('すべてのAIモデルでリクエストが失敗しました。');
 }
 
 export async function executeSalesResearchWithGemini(
   prompt: string,
   apiKey?: string,
-  modelName: string = 'gemini-2.5-flash'
+  modelName: string = 'gemini-3.7-flash'
 ): Promise<string> {
   if (!apiKey || !apiKey.trim()) {
     throw new Error('Gemini APIキーが未設定です。');
   }
 
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${apiKey.trim()}`;
+  const modelsToTry = [modelName, ...ACTIVE_FALLBACK_MODELS].filter(
+    (v, i, a) => v && a.indexOf(v) === i
+  );
 
-  const requestBody = {
-    contents: [
-      {
-        role: 'user',
-        parts: [{ text: prompt }]
+  let lastError: any = null;
+
+  for (let i = 0; i < modelsToTry.length; i++) {
+    const currentModel = modelsToTry[i];
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${currentModel}:generateContent?key=${apiKey.trim()}`;
+
+    const requestBody = {
+      contents: [
+        {
+          role: 'user',
+          parts: [{ text: prompt }]
+        }
+      ]
+    };
+
+    try {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(requestBody)
+      });
+
+      if (res.status === 503 || res.status === 429 || res.status === 500) {
+        await delay(500);
+        continue;
       }
-    ]
-  };
 
-  const res = await fetch(endpoint, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(requestBody)
-  });
+      if (!res.ok) {
+        const errText = await res.text();
+        throw new Error(`Gemini API エラー: ${errText}`);
+      }
 
-  if (!res.ok) {
-    const errText = await res.text();
-    throw new Error(`Gemini API エラー: ${errText}`);
+      const data = await res.json();
+      const resultText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (resultText) {
+        return resultText;
+      }
+    } catch (err: any) {
+      lastError = err;
+      if (i < modelsToTry.length - 1) {
+        await delay(300);
+      }
+    }
   }
 
-  const data = await res.json();
-  return data?.candidates?.[0]?.content?.parts?.[0]?.text || '結果を取得できませんでした。';
+  throw lastError || new Error('AIリサーチの実行に失敗しました。');
+}
+
+/**
+ * ユーザーの自然言語の要望と名刺情報から、Outlook (Web) の高度検索クエリ (AQS) を自動生成
+ */
+export async function generateOutlookSearchQueryWithGemini(
+  userQuery: string,
+  card: BusinessCard,
+  apiKey?: string,
+  modelName: string = 'gemini-3.7-flash'
+): Promise<string> {
+  if (!apiKey || !apiKey.trim()) {
+    // APIキーがない場合のフォールバック（簡易生成）
+    const parts: string[] = [];
+    if (card.email) {
+      parts.push(`(from:${card.email} OR to:${card.email})`);
+    } else if (card.company_name) {
+      parts.push(`"${card.company_name}"`);
+    }
+    if (userQuery && userQuery.trim()) {
+      parts.push(userQuery.trim());
+    }
+    return parts.join(' AND ');
+  }
+
+  const prompt = `あなたはOutlookの高度検索クエリ（AQS: Advanced Query Syntax）を生成するエキスパートです。
+以下の名刺情報と、ユーザーが探したいメールの要望に基づいて、Microsoft Outlook (Web) の検索バーに直接入力できる最適な検索クエリを1行のみで出力してください。
+
+【名刺情報】
+- 会社名: ${card.company_name || '未登録'}
+- 氏名: ${card.full_name || '未登録'}
+- メール: ${card.email || '未登録'}
+
+【ユーザーの探したいメールの要望】
+${userQuery || 'この顧客との過去のやり取りや関連メール'}
+
+【出力ルール】
+- 余計な解説、挨拶、マークダウンのコードブロックは一切含めず、Outlook検索クエリ文字列のみを1行で出力してください。
+- 必要に応じて from:, to:, subject:, hasattachment:yes, AND, OR, 引用符 "" などの演算子を効果的に活用してください。
+例: (from:${card.email || 'sample@test.com'} OR "${card.company_name || '会社名'}") AND ("見積" OR "提案")`;
+
+  try {
+    const rawResult = await executeSalesResearchWithGemini(prompt, apiKey, modelName);
+    const cleaned = rawResult.replace(/```[a-z]*\n?/g, '').replace(/```/g, '').trim();
+    return cleaned;
+  } catch (err) {
+    console.warn('AI query generation failed, using fallback:', err);
+    return `(from:${card.email || ''} OR "${card.company_name || ''}") ${userQuery}`.trim();
+  }
 }

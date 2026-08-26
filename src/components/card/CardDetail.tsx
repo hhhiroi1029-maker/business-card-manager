@@ -1,10 +1,12 @@
-﻿import React, { useState } from 'react';
+import React, { useState } from 'react';
 import {
   Building2, Phone, Printer, Mail, Globe, MapPin, Edit2, Trash2,
-  ExternalLink, Sparkles, AlertCircle, Maximize2, X, Cloud
+  ExternalLink, Sparkles, AlertCircle, Maximize2, X, Search
 } from 'lucide-react';
 import type { BusinessCard, AiResearch, AppSettings } from '../../types';
 import { SalesResearchPanel } from '../research/SalesResearchPanel';
+import { generateOutlookWebUrl } from '../../utils/formatters';
+import { OutlookSearchModal } from '../common/OutlookSearchModal';
 
 interface CardDetailProps {
   card: BusinessCard | null;
@@ -30,6 +32,7 @@ export const CardDetail: React.FC<CardDetailProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<'info' | 'research'>('info');
   const [isImageModalOpen, setIsImageModalOpen] = useState(false);
+  const [isOutlookSearchOpen, setIsOutlookSearchOpen] = useState(false);
 
   if (!card) {
     return (
@@ -57,24 +60,50 @@ export const CardDetail: React.FC<CardDetailProps> = ({
         return `https://drive.google.com/thumbnail?id=${match[1]}&sz=w1200`;
       }
     }
+    if (url.includes('drive.google.com/uc?export=view&id=')) {
+      const match = url.match(/id=([^&]+)/);
+      if (match && match[1]) {
+        return `https://drive.google.com/thumbnail?id=${match[1]}&sz=w1200`;
+      }
+    }
     return url;
   };
 
   const displayImageUrl = getDirectImageUrl(card.image_url);
 
   return (
-    <div className="flex flex-col h-full bg-slate-50">
+    <div className="h-full flex flex-col bg-slate-100 overflow-hidden">
       {/* 詳細ヘッダー */}
-      <div className="p-4 sm:p-5 bg-white border-b border-slate-200/80 flex items-center justify-between shrink-0 shadow-xs">
-        <div className="flex items-center gap-2">
-          <span className="font-mono text-xs font-bold text-slate-500 bg-slate-100 px-2.5 py-1 rounded-lg">
-            {card.card_id}
-          </span>
-          {card.ocr_status === 'NEEDS_REVIEW' && (
-            <span className="px-2 py-0.5 rounded text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200 flex items-center gap-1">
-              <AlertCircle className="w-3.5 h-3.5" /> 要確認
-            </span>
-          )}
+      <div className="p-4 sm:p-6 bg-white border-b border-slate-200 flex items-center justify-between shrink-0 shadow-xs">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-10 h-10 rounded-xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-600 font-black text-lg shrink-0">
+            {card.company_name ? card.company_name.charAt(0) : '名'}
+          </div>
+          <div className="min-w-0 space-y-0.5">
+            <div className="flex items-center gap-2">
+              <h2 className="text-base sm:text-lg font-black text-slate-900 truncate">
+                {card.company_name}
+              </h2>
+              {card.ocr_status === 'NEEDS_REVIEW' && (
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200 flex items-center gap-1 shrink-0">
+                  <AlertCircle className="w-3 h-3" /> 要確認
+                </span>
+              )}
+            </div>
+            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-xs">
+              <span className="font-black text-slate-900 text-sm">
+                {card.full_name} 様
+              </span>
+              {card.full_name_kana && (
+                <span className="text-[11px] text-slate-400">({card.full_name_kana})</span>
+              )}
+              {(card.department || card.position) && (
+                <span className="text-slate-500 font-medium text-xs">
+                  ・ {[card.department, card.position].filter(Boolean).join(' ')}
+                </span>
+              )}
+            </div>
+          </div>
         </div>
 
         <div className="flex items-center gap-2">
@@ -142,59 +171,50 @@ export const CardDetail: React.FC<CardDetailProps> = ({
                     />
                     <button
                       onClick={() => setIsImageModalOpen(true)}
-                      className="absolute inset-0 bg-slate-900/40 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white transition-opacity gap-1 text-xs font-bold"
+                      className="absolute bottom-2 right-2 p-1.5 bg-slate-900/70 hover:bg-slate-900 text-white rounded-lg opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1 text-[10px]"
                     >
-                      <Maximize2 className="w-4 h-4" /> 拡大表示
+                      <Maximize2 className="w-3 h-3" /> 拡大
                     </button>
                   </>
                 ) : (
-                  <div className="flex flex-col items-center justify-center text-slate-400 p-4 text-center">
-                    <Building2 className="w-8 h-8 mb-1 opacity-40" />
-                    <span className="text-[11px] font-medium">画像なし</span>
+                  <div className="text-center p-4">
+                    <Building2 className="w-8 h-8 mx-auto text-slate-300 mb-1" />
+                    <span className="text-[11px] text-slate-400 font-medium">画像なし</span>
                   </div>
                 )}
               </div>
 
-              {/* 会社名・氏名情報 */}
-              <div className="flex-1 min-w-0 space-y-2 w-full">
+              {/* 会社・氏名・役職情報 */}
+              <div className="flex-1 min-w-0 space-y-3">
                 <div>
-                  <h2 className="text-lg sm:text-xl font-black text-slate-900 leading-snug break-words">
+                  <span className="text-[10px] font-bold text-indigo-600 uppercase tracking-wider block">
+                    {card.company_kana || '会社名'}
+                  </span>
+                  <h3 className="text-lg sm:text-xl font-black text-slate-900 leading-snug">
                     {card.company_name}
-                  </h2>
-                  {card.company_kana && (
-                    <p className="text-xs text-slate-400 mt-0.5">{card.company_kana}</p>
-                  )}
+                  </h3>
                 </div>
 
-                <div className="pt-1">
-                  {(card.department || card.position) && (
-                    <p className="text-xs sm:text-sm font-semibold text-slate-600 break-words">
-                      {[card.department, card.position].filter(Boolean).join(' ')}
-                    </p>
-                  )}
-                  <div className="flex items-baseline gap-2 mt-1">
-                    <h3 className="text-lg sm:text-xl font-black text-slate-900">
+                <div className="pt-2 border-t border-slate-100">
+                  <span className="text-[10px] font-bold text-slate-400 block">
+                    {card.full_name_kana || '氏名'}
+                  </span>
+                  <div className="flex items-baseline gap-3">
+                    <span className="text-base sm:text-lg font-black text-slate-900">
                       {card.full_name}
-                    </h3>
-                    {card.full_name_kana && (
-                      <span className="text-xs text-slate-400 font-medium">
-                        ({card.full_name_kana})
+                    </span>
+                    {(card.department || card.position) && (
+                      <span className="text-xs font-semibold text-slate-600">
+                        {[card.department, card.position].filter(Boolean).join(' ')}
                       </span>
                     )}
                   </div>
                 </div>
 
-                {card.image_url?.includes('drive.google.com') && (
-                  <div className="pt-1">
-                    <a
-                      href={card.image_url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-2.5 py-1 rounded-lg transition-colors"
-                    >
-                      <Cloud className="w-3.5 h-3.5" /> Google Driveで元画像を開く
-                      <ExternalLink className="w-3 h-3 ml-0.5" />
-                    </a>
+                {card.memo && (
+                  <div className="p-3 bg-amber-50/60 border border-amber-100 rounded-xl text-xs text-amber-900 leading-relaxed">
+                    <span className="font-bold block text-[10px] text-amber-700 uppercase mb-0.5">社内メモ:</span>
+                    {card.memo}
                   </div>
                 )}
               </div>
@@ -258,17 +278,35 @@ export const CardDetail: React.FC<CardDetailProps> = ({
                 </div>
               </div>
 
-              {/* メール & Webサイト */}
+              {/* メール & Webサイト & Outlook検索 */}
               <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs space-y-2">
-                <span className="text-xs font-bold text-slate-400 flex items-center gap-1.5">
-                  <Mail className="w-4 h-4 text-violet-600" /> メール / Webサイト
-                </span>
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-slate-400 flex items-center gap-1.5">
+                    <Mail className="w-4 h-4 text-violet-600" /> メール / Webサイト
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setIsOutlookSearchOpen(true)}
+                    className="px-2 py-0.5 text-[10px] font-bold text-indigo-600 hover:text-indigo-700 bg-indigo-50 hover:bg-indigo-100 rounded-md flex items-center gap-1 transition-colors border border-indigo-200"
+                    title="この顧客とのOutlookメールをAI検索"
+                  >
+                    <Search className="w-2.5 h-2.5" /> OutlookメールAI検索
+                  </button>
+                </div>
+
                 <div className="space-y-1.5 pl-5 text-xs sm:text-sm">
                   {card.email ? (
                     <div className="flex items-center justify-between">
                       <span className="text-slate-500 text-xs">Mail:</span>
-                      <a href={`mailto:${card.email}`} className="font-bold text-indigo-600 hover:underline truncate max-w-[200px]">
+                      <a
+                        href={generateOutlookWebUrl(card.email, `【ご挨拶】${card.company_name} ${card.full_name}様`)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="font-bold text-indigo-600 hover:text-indigo-800 hover:underline flex items-center gap-1 truncate max-w-[200px]"
+                        title="Web版 Outlook で新規メール作成を開く"
+                      >
                         {card.email}
+                        <ExternalLink className="w-3 h-3 shrink-0 text-indigo-400" />
                       </a>
                     </div>
                   ) : (
@@ -324,6 +362,15 @@ export const CardDetail: React.FC<CardDetailProps> = ({
           </div>
         </div>
       )}
+
+      {/* Outlook メール AI 検索モーダル */}
+      <OutlookSearchModal
+        isOpen={isOutlookSearchOpen}
+        onClose={() => setIsOutlookSearchOpen(false)}
+        card={card}
+        settings={settings}
+        onShowToast={onShowToast}
+      />
     </div>
   );
 };

@@ -4,7 +4,7 @@ import type { AppSettings, ScannedCardCandidate, BusinessCard } from '../../type
 import { CameraCapture } from './CameraCapture';
 import { MultiCardPreview } from './MultiCardPreview';
 import { analyzeBusinessCardsWithGemini } from '../../services/geminiService';
-import { cropCardImageFromNormalizedBox } from '../../services/imageService';
+import { convertPdfToJpegAndCrop, cropCardImageFromNormalizedBox } from '../../services/imageService';
 
 interface ScannerModalProps {
   isOpen: boolean;
@@ -62,7 +62,7 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
         reader.readAsDataURL(file);
       });
 
-      setProgressText('Gemini AI でスキャン解析中...');
+      setProgressText('Gemini AI で名刺を検出中...');
       appendLog('🚀 Gemini AI に送信して高精度OCRを実行...');
 
       const ocrResult = await analyzeBusinessCardsWithGemini(
@@ -77,20 +77,35 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
         throw new Error('名刺が検出されませんでした。');
       }
 
+      let renderedBase64Image = base64Data;
+      if (isPdf) {
+        setProgressText('PDFを高解像度画像に変換中...');
+        appendLog('🖼️ PDFをCanvas画像に実体化中...');
+        const pdfBoxes: [number, number, number, number][] = ocrResult.cards.map(
+          c => (c.box_2d as [number, number, number, number]) || [0, 0, 1000, 1000]
+        );
+        const pdfRes = await convertPdfToJpegAndCrop(file, pdfBoxes);
+        renderedBase64Image = pdfRes.fullImageDataUrl;
+      }
+
       setProgressText('名刺の余白を自動カット中...');
       appendLog('✂️ 名刺部分の輪郭を検出し、余白を自動クロップ中...');
 
       const newCandidates: ScannedCardCandidate[] = [];
       for (let i = 0; i < ocrResult.cards.length; i++) {
         const cardItem = ocrResult.cards[i];
-        let croppedImg = '';
-        if (cardItem.box_2d && base64Data.startsWith('data:image')) {
-          croppedImg = await cropCardImageFromNormalizedBox(base64Data, cardItem.box_2d);
+        let croppedImg = renderedBase64Image;
+        if (cardItem.box_2d) {
+          croppedImg = await cropCardImageFromNormalizedBox(
+            renderedBase64Image,
+            cardItem.box_2d as [number, number, number, number]
+          );
         }
+
         newCandidates.push({
           ...cardItem,
           tempId: `temp-${Date.now()}-${i}`,
-          croppedImageUrl: croppedImg || base64Data,
+          croppedImageUrl: croppedImg,
           selected: true
         });
       }
@@ -137,7 +152,10 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
         const cardItem = ocrResult.cards[i];
         let croppedImg = dataUrl;
         if (cardItem.box_2d) {
-          croppedImg = await cropCardImageFromNormalizedBox(dataUrl, cardItem.box_2d);
+          croppedImg = await cropCardImageFromNormalizedBox(
+            dataUrl,
+            cardItem.box_2d as [number, number, number, number]
+          );
         }
 
         newCandidates.push({

@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import type { BusinessCard, AiResearch, AppSettings, ToastMessage } from './types';
 import {
   getAllCards,
@@ -10,8 +10,7 @@ import {
   loadAppSettings,
   saveAppSettings,
   initializeDatabase,
-  isMobileEnvironment,
-  shouldSkipLocalStorage
+  isMobileEnvironment
 } from './services/db';
 import { Header } from './components/layout/Header';
 import { TabBar } from './components/layout/TabBar';
@@ -22,7 +21,7 @@ import { ScannerModal } from './components/scanner/ScannerModal';
 import { SettingsModal } from './components/common/SettingsModal';
 import { ExportImportModal } from './components/common/ExportImportModal';
 import { ToastContainer } from './components/common/Toast';
-import { syncCardsBulkToGoogleSheets, fetchCardsFromGoogleSheets } from './services/googleSheetsService';
+import { syncCardsBulkToGoogleSheets, fetchCardsFromGoogleSheets, deleteCardFromGoogleSheets } from './services/googleSheetsService';
 import { generateCardId } from './utils/idGenerator';
 
 export const App: React.FC = () => {
@@ -61,25 +60,7 @@ export const App: React.FC = () => {
   const loadData = useCallback(async () => {
     try {
       await initializeDatabase();
-      let allCards = await getAllCards();
-
-      if (settings.gasWebhookUrl && (shouldSkipLocalStorage() || allCards.length === 0)) {
-        try {
-          setIsCloudSyncing(true);
-          const remoteCards = await fetchCardsFromGoogleSheets(settings.gasWebhookUrl);
-          if (remoteCards.length > 0) {
-            allCards = remoteCards;
-            if (!shouldSkipLocalStorage()) {
-              await addMultipleCards(remoteCards);
-            }
-          }
-        } catch (e) {
-          console.warn('Remote sync notice:', e);
-        } finally {
-          setIsCloudSyncing(false);
-        }
-      }
-
+      const allCards = await getAllCards();
       setCards(allCards);
 
       if (allCards.length > 0) {
@@ -95,11 +76,40 @@ export const App: React.FC = () => {
       console.error('データ読み込みエラー:', err);
       showToast('データの読み込みに失敗しました', 'error');
     }
-  }, [settings.gasWebhookUrl, showToast]);
+  }, [showToast]);
+
+  const handleRefreshCloud = useCallback(async () => {
+    if (!settings.gasWebhookUrl) {
+      showToast('設定画面から GAS Webhook URL を登録してください', 'warning');
+      return;
+    }
+
+    try {
+      setIsCloudSyncing(true);
+      showToast('スプレッドシートから名刺データを取得中...', 'info');
+
+      const remoteCards = await fetchCardsFromGoogleSheets(settings.gasWebhookUrl);
+      if (remoteCards.length > 0) {
+        await addMultipleCards(remoteCards);
+        await loadData();
+        showToast(`スプレッドシートから名刺 ${remoteCards.length} 件を同期しました！`, 'success');
+      } else {
+        showToast('スプレッドシートに名刺データがありませんでした', 'info');
+      }
+    } catch (err: any) {
+      console.error('クラウド同期エラー:', err);
+      showToast(`クラウド同期失敗: ${err.message}`, 'error');
+    } finally {
+      setIsCloudSyncing(false);
+    }
+  }, [settings.gasWebhookUrl, loadData, showToast]);
 
   useEffect(() => {
     loadData();
-  }, [loadData]);
+    if (settings.gasWebhookUrl) {
+      handleRefreshCloud();
+    }
+  }, []);
 
   useEffect(() => {
     if (selectedCard) {
@@ -159,9 +169,13 @@ export const App: React.FC = () => {
   };
 
   const handleDeleteCard = async (cardId: string) => {
+    const targetCard = cards.find(c => c.card_id === cardId);
+    if (settings.gasWebhookUrl && targetCard) {
+      deleteCardFromGoogleSheets(settings.gasWebhookUrl, cardId, targetCard.image_url).catch(console.error);
+    }
     await deleteCard(cardId);
     await loadData();
-    showToast('名刺を削除しました', 'info');
+    showToast('名刺およびクラウド写真データを削除しました', 'info');
   };
 
   const handleDeleteResearch = async (researchId: string) => {
@@ -186,7 +200,7 @@ export const App: React.FC = () => {
         settings={settings}
         isMobile={isMobile}
         isCloudSyncing={isCloudSyncing}
-        onRefreshCloud={loadData}
+        onRefreshCloud={handleRefreshCloud}
         onOpenSettings={() => setIsSettingsOpen(true)}
         onOpenExportImport={() => setIsExportImportOpen(true)}
         onOpenScanner={() => setIsScannerOpen(true)}

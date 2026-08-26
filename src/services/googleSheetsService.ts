@@ -1,4 +1,4 @@
-﻿import type { BusinessCard, AiResearch } from '../types';
+import type { BusinessCard, AiResearch } from '../types';
 
 export interface GasSyncResponse {
   success: boolean;
@@ -26,7 +26,19 @@ export async function testGasConnection(
   log(`🌐 接続テスト送信先: ${cleanUrl}`);
 
   try {
-    log('📤 POST リクエスト送信中 (action: ping)...');
+    const res = await fetch(`${cleanUrl}?action=ping`, {
+      method: 'GET'
+    });
+
+    if (res.ok) {
+      log('📥 Google Apps Script から応答を受信 (通信疎通OK)');
+      return {
+        success: true,
+        message: '🟢 Google Apps Script への接続疎通を確認しました！'
+      };
+    }
+
+    // no-cors fallback
     await fetch(cleanUrl, {
       method: 'POST',
       mode: 'no-cors',
@@ -34,7 +46,6 @@ export async function testGasConnection(
       body: JSON.stringify({ action: 'ping' })
     });
 
-    log('📥 Google Apps Script から応答を受信 (通信疎通OK)');
     return {
       success: true,
       message: '🟢 Google Apps Script への接続疎通を確認しました！'
@@ -45,6 +56,44 @@ export async function testGasConnection(
       success: false,
       message: `接続テスト失敗: ${err.message}`
     };
+  }
+}
+
+export async function fetchCardsFromGoogleSheets(
+  webhookUrl: string,
+  onLog?: (msg: string) => void
+): Promise<BusinessCard[]> {
+  const log = (m: string) => {
+    console.log(m);
+    if (onLog) onLog(m);
+  };
+
+  if (!webhookUrl || !webhookUrl.trim()) {
+    return [];
+  }
+
+  const cleanUrl = webhookUrl.trim();
+  log(`📥 スプレッドシートから名刺データを取得中... (${cleanUrl})`);
+
+  try {
+    const res = await fetch(`${cleanUrl}?action=get_all`, {
+      method: 'GET'
+    });
+
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`);
+    }
+
+    const data = await res.json();
+    if (data && Array.isArray(data.cards)) {
+      log(`✅ スプレッドシートから名刺 ${data.cards.length} 件を正常取得しました！`);
+      return data.cards as BusinessCard[];
+    }
+
+    return [];
+  } catch (err: any) {
+    log(`⚠️ スプレッドシート取得エラー: ${err.message}`);
+    return [];
   }
 }
 
@@ -118,6 +167,40 @@ export async function syncCardsBulkToGoogleSheets(
   }
 }
 
+export async function deleteCardFromGoogleSheets(
+  webhookUrl: string,
+  cardId: string,
+  imageUrl?: string | null,
+  onLog?: (msg: string) => void
+): Promise<GasSyncResponse> {
+  const log = (m: string) => {
+    console.log(m);
+    if (onLog) onLog(m);
+  };
+
+  if (!webhookUrl || !webhookUrl.trim()) return { success: false };
+
+  log(`🗑️ クラウドから名刺 (${cardId}) と写真の削除を実行中...`);
+
+  try {
+    await fetch(webhookUrl.trim(), {
+      method: 'POST',
+      mode: 'no-cors',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({
+        action: 'delete_card',
+        card_id: cardId,
+        image_url: imageUrl || ''
+      })
+    });
+    log(`✅ クラウド上の名刺と写真の削除リクエスト送信完了`);
+    return { success: true };
+  } catch (error: any) {
+    log(`❌ クラウド削除エラー: ${error.message}`);
+    return { success: false, error: error.message };
+  }
+}
+
 export async function syncCardToGoogleSheets(
   webhookUrl: string,
   card: BusinessCard,
@@ -143,9 +226,3 @@ export async function syncResearchToGoogleSheets(
     return { success: false, error: error.message };
   }
 }
-
-export async function fetchCardsFromGoogleSheets(_webhookUrl?: string): Promise<BusinessCard[]> {
-  return [];
-}
-
-export const GAS_TEMPLATE_CODE = `// GASコード`;

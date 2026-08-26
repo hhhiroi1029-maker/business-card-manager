@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import {
   Building2, Phone, Printer, Mail, Globe, MapPin, Edit2, Trash2,
-  ExternalLink, Sparkles, AlertCircle, Maximize2, X, Search
+  ExternalLink, Sparkles, AlertCircle, Maximize2, X, Search, ArrowLeft
 } from 'lucide-react';
 import type { BusinessCard, AiResearch, AppSettings } from '../../types';
 import { SalesResearchPanel } from '../research/SalesResearchPanel';
@@ -26,6 +26,7 @@ export const CardDetail: React.FC<CardDetailProps> = ({
   settings,
   onEdit,
   onDelete,
+  onBackMobile,
   onResearchAdded,
   onDeleteResearch,
   onShowToast
@@ -74,9 +75,20 @@ export const CardDetail: React.FC<CardDetailProps> = ({
   return (
     <div className="h-full flex flex-col bg-slate-100 overflow-hidden">
       {/* 詳細ヘッダー */}
-      <div className="p-4 sm:p-6 bg-white border-b border-slate-200 flex items-center justify-between shrink-0 shadow-xs">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="w-10 h-10 rounded-xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-600 font-black text-lg shrink-0">
+      <div className="p-3 sm:p-6 bg-white border-b border-slate-200 flex items-center justify-between shrink-0 shadow-xs">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+          {/* スマホ用 戻るボタン */}
+          <button
+            type="button"
+            onClick={onBackMobile}
+            className="sm:hidden p-2 -ml-1 text-slate-600 hover:text-indigo-600 hover:bg-slate-100 rounded-xl transition-colors shrink-0 flex items-center gap-0.5"
+            aria-label="名刺一覧に戻る"
+          >
+            <ArrowLeft className="w-5 h-5 text-indigo-600" />
+            <span className="text-xs font-bold text-indigo-600">一覧</span>
+          </button>
+
+          <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-600 font-black text-base sm:text-lg shrink-0">
             {card.company_name ? card.company_name.charAt(0) : '名'}
           </div>
           <div className="min-w-0 space-y-0.5">

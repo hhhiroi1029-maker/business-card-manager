@@ -1,7 +1,8 @@
-﻿import React from 'react';
+import React from 'react';
 import { CreditCard, Camera, Settings, FileSpreadsheet, Plus } from 'lucide-react';
 
 interface TabBarProps {
+  onBackToCardList: () => void;
   onOpenScanner: () => void;
   onOpenSettings: () => void;
   onOpenExportImport: () => void;
@@ -9,6 +10,7 @@ interface TabBarProps {
 }
 
 export const TabBar: React.FC<TabBarProps> = ({
+  onBackToCardList,
   onOpenScanner,
   onOpenSettings,
   onOpenExportImport,
@@ -17,8 +19,9 @@ export const TabBar: React.FC<TabBarProps> = ({
   return (
     <nav className="sm:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 px-4 py-2 flex items-center justify-around shadow-lg">
       <button
-        onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-        className="flex flex-col items-center justify-center text-indigo-600 w-14 py-1"
+        onClick={onBackToCardList}
+        className="flex flex-col items-center justify-center text-indigo-600 hover:text-indigo-800 active:scale-95 transition-transform w-14 py-1"
+        aria-label="名刺一覧を表示"
       >
         <CreditCard className="w-5 h-5" />
         <span className="text-[10px] font-bold mt-0.5">一覧</span>
@@ -26,7 +29,7 @@ export const TabBar: React.FC<TabBarProps> = ({
 
       <button
         onClick={onOpenManualCreate}
-        className="flex flex-col items-center justify-center text-slate-500 hover:text-slate-800 w-14 py-1"
+        className="flex flex-col items-center justify-center text-slate-500 hover:text-slate-800 active:scale-95 transition-transform w-14 py-1"
       >
         <Plus className="w-5 h-5" />
         <span className="text-[10px] font-medium mt-0.5">手動追加</span>
@@ -45,7 +48,7 @@ export const TabBar: React.FC<TabBarProps> = ({
 
       <button
         onClick={onOpenExportImport}
-        className="flex flex-col items-center justify-center text-slate-500 hover:text-slate-800 w-14 py-1"
+        className="flex flex-col items-center justify-center text-slate-500 hover:text-slate-800 active:scale-95 transition-transform w-14 py-1"
       >
         <FileSpreadsheet className="w-5 h-5" />
         <span className="text-[10px] font-medium mt-0.5">入出力</span>
@@ -53,7 +56,7 @@ export const TabBar: React.FC<TabBarProps> = ({
 
       <button
         onClick={onOpenSettings}
-        className="flex flex-col items-center justify-center text-slate-500 hover:text-slate-800 w-14 py-1"
+        className="flex flex-col items-center justify-center text-slate-500 hover:text-slate-800 active:scale-95 transition-transform w-14 py-1"
       >
         <Settings className="w-5 h-5" />
         <span className="text-[10px] font-medium mt-0.5">設定</span>

@@ -242,6 +242,7 @@ export const App: React.FC = () => {
       </div>
 
       <TabBar
+        onBackToCardList={() => setShowMobileDetail(false)}
         onOpenScanner={() => setIsScannerOpen(true)}
         onOpenSettings={() => setIsSettingsOpen(true)}
         onOpenExportImport={() => setIsExportImportOpen(true)}

@@ -154,7 +154,7 @@ export const CardDetail: React.FC<CardDetailProps> = ({
       </div>
 
       {/* メインコンテンツ */}
-      <div className="flex-1 overflow-y-auto p-4 sm:p-6">
+      <div className="flex-1 overflow-y-auto p-4 sm:p-6 pb-32 sm:pb-8">
         {activeTab === 'info' ? (
           <div className="max-w-3xl mx-auto space-y-6">
             {/* 名刺カードヘッダー＆画像プレビュー */}
@@ -279,47 +279,52 @@ export const CardDetail: React.FC<CardDetailProps> = ({
               </div>
 
               {/* メール & Webサイト & Outlook検索 */}
-              <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs space-y-2">
-                <div className="flex items-center justify-between">
+              <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                   <span className="text-xs font-bold text-slate-400 flex items-center gap-1.5">
                     <Mail className="w-4 h-4 text-violet-600" /> メール / Webサイト
                   </span>
                   <button
                     type="button"
                     onClick={() => setIsOutlookSearchOpen(true)}
-                    className="px-2 py-0.5 text-[10px] font-bold text-indigo-600 hover:text-indigo-700 bg-indigo-50 hover:bg-indigo-100 rounded-md flex items-center gap-1 transition-colors border border-indigo-200"
+                    className="self-start sm:self-auto px-2.5 py-1 text-[11px] font-bold text-indigo-600 hover:text-indigo-700 bg-indigo-50 hover:bg-indigo-100 rounded-lg flex items-center gap-1 transition-colors border border-indigo-200 shadow-xs"
                     title="この顧客とのOutlookメールをAI検索"
                   >
-                    <Search className="w-2.5 h-2.5" /> OutlookメールAI検索
+                    <Search className="w-3 h-3" /> OutlookメールAI検索
                   </button>
                 </div>
 
-                <div className="space-y-1.5 pl-5 text-xs sm:text-sm">
+                <div className="space-y-2 text-xs sm:text-sm">
                   {card.email ? (
-                    <div className="flex items-center justify-between">
-                      <span className="text-slate-500 text-xs">Mail:</span>
+                    <div className="p-2.5 bg-slate-50/80 rounded-xl border border-slate-100 space-y-1">
+                      <span className="text-slate-500 text-[10px] font-bold block uppercase tracking-wider">Mail (Outlook連携):</span>
                       <a
                         href={generateOutlookWebUrl(card.email, `【ご挨拶】${card.company_name} ${card.full_name}様`)}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="font-bold text-indigo-600 hover:text-indigo-800 hover:underline flex items-center gap-1 truncate max-w-[200px]"
+                        className="font-bold text-indigo-600 hover:text-indigo-800 hover:underline flex items-start gap-1.5 break-all text-xs sm:text-sm leading-snug"
                         title="Web版 Outlook で新規メール作成を開く"
                       >
-                        {card.email}
-                        <ExternalLink className="w-3 h-3 shrink-0 text-indigo-400" />
+                        <span className="flex-1">{card.email}</span>
+                        <ExternalLink className="w-3.5 h-3.5 shrink-0 text-indigo-400 mt-0.5" />
                       </a>
                     </div>
                   ) : (
-                    <span className="text-xs text-slate-400">メール未登録</span>
+                    <span className="text-xs text-slate-400 pl-2">メール未登録</span>
                   )}
                   {card.website_url && (
-                    <div className="flex items-center justify-between pt-1 border-t border-slate-100">
-                      <span className="text-slate-500 text-xs flex items-center gap-1">
-                        <Globe className="w-3 h-3 text-slate-400" /> Web:
+                    <div className="p-2.5 bg-slate-50/80 rounded-xl border border-slate-100 space-y-1">
+                      <span className="text-slate-500 text-[10px] font-bold block uppercase tracking-wider flex items-center gap-1">
+                        <Globe className="w-3 h-3 text-slate-400" /> Webサイト:
                       </span>
-                      <a href={card.website_url} target="_blank" rel="noopener noreferrer" className="font-bold text-slate-700 hover:text-indigo-600 flex items-center gap-1 truncate max-w-[200px] text-xs">
-                        {card.website_url.replace(/^https?:\/\//, '')}
-                        <ExternalLink className="w-3 h-3 shrink-0" />
+                      <a
+                        href={card.website_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="font-bold text-slate-700 hover:text-indigo-600 flex items-start gap-1.5 break-all text-xs sm:text-sm leading-snug"
+                      >
+                        <span className="flex-1">{card.website_url.replace(/^https?:\/\//, '')}</span>
+                        <ExternalLink className="w-3.5 h-3.5 shrink-0 text-slate-400 mt-0.5" />
                       </a>
                     </div>
                   )}

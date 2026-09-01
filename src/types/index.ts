@@ -14,6 +14,7 @@ export interface BusinessCard {
   map_url?: string | null; // Google Maps URL
   tel_company?: string | null; // 代表電話番号
   tel_direct?: string | null; // 直通/携帯電話番号
+  tel_extension?: string | null; // 内線番号 (例: 1234, 内線1234)
   fax?: string | null; // FAX番号
   email?: string | null; // メールアドレス
   website_url?: string | null; // WebサイトURL
@@ -49,6 +50,7 @@ export interface GeminiOcrCardItem {
   address?: string | null;
   tel_company?: string | null;
   tel_direct?: string | null;
+  tel_extension?: string | null;
   fax?: string | null;
   email?: string | null;
   website_url?: string | null;

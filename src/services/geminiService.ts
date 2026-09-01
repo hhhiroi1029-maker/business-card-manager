@@ -8,7 +8,7 @@ const OCR_SYSTEM_INSTRUCTION = `あなたは日本国内のビジネス名刺を
 - 机、背景、用紙の余白を一切含めず、名刺の紙の四角形（外枠）のみをタイトに囲む座標を出力してください。
 
 【抽出ルール】
-1. 会社名、氏名、住所、TEL、FAX、メール、役職、部署を正確に抽出。
+1. 会社名、氏名、住所、TEL、内線番号、FAX、メール、役職、部署を正確に抽出。
 2. 必ず指定されたJSONフォーマットのみを出力してください。`;
 
 const OCR_USER_PROMPT = `名刺の四隅の輪郭（box_2d）を余白なしでタイトに検出し、テキスト情報を抽出してJSONで出力してください。`;
@@ -39,6 +39,7 @@ const OCR_RESPONSE_SCHEMA = {
           address: { type: 'string', description: '住所', nullable: true },
           tel_company: { type: 'string', description: '代表電話番号', nullable: true },
           tel_direct: { type: 'string', description: '直通/携帯番号', nullable: true },
+          tel_extension: { type: 'string', description: '内線番号（例: 1234, 内線1234など）', nullable: true },
           fax: { type: 'string', description: 'FAX番号', nullable: true },
           email: { type: 'string', description: 'メールアドレス', nullable: true },
           website_url: { type: 'string', description: 'WebサイトURL', nullable: true },

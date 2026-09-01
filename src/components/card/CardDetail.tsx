@@ -260,15 +260,30 @@ export const CardDetail: React.FC<CardDetailProps> = ({
               {/* 電話番号・FAX */}
               <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs space-y-2">
                 <span className="text-xs font-bold text-slate-400 flex items-center gap-1.5">
-                  <Phone className="w-4 h-4 text-emerald-600" /> 電話番号 / FAX
+                  <Phone className="w-4 h-4 text-emerald-600" /> 電話番号 / 内線 / FAX
                 </span>
-                <div className="space-y-1 pl-5 text-xs sm:text-sm">
+                <div className="space-y-1.5 pl-5 text-xs sm:text-sm">
                   {card.tel_company && (
                     <div className="flex items-center justify-between">
                       <span className="text-slate-500 text-xs">代表TEL:</span>
-                      <a href={`tel:${card.tel_company}`} className="font-mono font-bold text-slate-800 hover:text-indigo-600">
-                        {card.tel_company}
-                      </a>
+                      <div className="flex items-center gap-2">
+                        <a href={`tel:${card.tel_company}`} className="font-mono font-bold text-slate-800 hover:text-indigo-600">
+                          {card.tel_company}
+                        </a>
+                        {card.tel_extension && (
+                          <span className="text-[11px] font-bold text-indigo-700 bg-indigo-50 px-1.5 py-0.5 rounded border border-indigo-100">
+                            内線: {card.tel_extension}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                  {!card.tel_company && card.tel_extension && (
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-500 text-xs">内線番号:</span>
+                      <span className="font-mono font-bold text-indigo-700 bg-indigo-50 px-1.5 py-0.5 rounded border border-indigo-100 text-xs">
+                        内線 {card.tel_extension}
+                      </span>
                     </div>
                   )}
                   {card.tel_direct && (

@@ -1,4 +1,4 @@
-﻿import React from 'react';
+import React from 'react';
 import { Building2, Phone, Mail, Printer, AlertCircle } from 'lucide-react';
 import type { BusinessCard } from '../../types';
 
@@ -47,10 +47,13 @@ export const CardCard: React.FC<CardCardProps> = ({ card, isSelected, onSelect }
         </div>
 
         <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[10px] text-slate-500 pt-1">
-          {(card.tel_company || card.tel_direct) && (
+          {(card.tel_company || card.tel_direct || card.tel_extension) && (
             <span className="flex items-center gap-1 font-mono">
               <Phone className="w-2.5 h-2.5 text-slate-400" />
-              {card.tel_direct || card.tel_company}
+              {card.tel_direct || card.tel_company || `内線: ${card.tel_extension}`}
+              {card.tel_company && card.tel_extension && (
+                <span className="text-slate-400 font-normal"> (内線:{card.tel_extension})</span>
+              )}
             </span>
           )}
           {card.fax && (

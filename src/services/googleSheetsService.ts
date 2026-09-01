@@ -131,6 +131,7 @@ export async function syncCardsBulkToGoogleSheets(
         map_url: c.map_url || (c.address ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(c.address)}` : ''),
         tel_company: c.tel_company || '',
         tel_direct: c.tel_direct || '',
+        tel_extension: c.tel_extension || '',
         fax: c.fax || '',
         email: c.email || '',
         website_url: c.website_url || '',

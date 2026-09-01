@@ -1,4 +1,4 @@
-﻿import React, { useState } from 'react';
+import React, { useState } from 'react';
 import { Edit2, AlertCircle, Building2, User, CheckSquare, Square, Trash2, Check, Terminal, Copy } from 'lucide-react';
 import type { ScannedCardCandidate, BusinessCard } from '../../types';
 import { generateCardId } from '../../utils/idGenerator';
@@ -78,6 +78,7 @@ export const MultiCardPreview: React.FC<MultiCardPreviewProps> = ({
         map_url: generateGoogleMapsUrl(item.address),
         tel_company: formatPhoneNumber(item.tel_company),
         tel_direct: formatPhoneNumber(item.tel_direct),
+        tel_extension: item.tel_extension || null,
         fax: formatPhoneNumber(item.fax),
         email: item.email || null,
         website_url: item.website_url || null,

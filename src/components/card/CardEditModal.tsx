@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { X, Building2, Check } from 'lucide-react';
 import type { BusinessCard } from '../../types';
 import { generateCardId } from '../../utils/idGenerator';
@@ -71,6 +71,7 @@ export const CardEditModal: React.FC<CardEditModalProps> = ({
       map_url: generateGoogleMapsUrl(form.address),
       tel_company: formatPhoneNumber(form.tel_company),
       tel_direct: formatPhoneNumber(form.tel_direct),
+      tel_extension: form.tel_extension?.trim() || null,
       fax: formatPhoneNumber(form.fax),
       email: form.email?.trim() || null,
       website_url: form.website_url?.trim() || null,
@@ -217,8 +218,8 @@ export const CardEditModal: React.FC<CardEditModalProps> = ({
             </div>
           </div>
 
-          {/* 電話番号 & FAX */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          {/* 電話番号 & 内線 & FAX */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">代表電話番号</label>
               <input
@@ -226,6 +227,17 @@ export const CardEditModal: React.FC<CardEditModalProps> = ({
                 value={form.tel_company || ''}
                 onChange={e => setForm({ ...form, tel_company: e.target.value })}
                 placeholder="03-1234-5678"
+                className="w-full text-xs sm:text-sm px-3.5 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">内線番号</label>
+              <input
+                type="text"
+                value={form.tel_extension || ''}
+                onChange={e => setForm({ ...form, tel_extension: e.target.value })}
+                placeholder="1234"
                 className="w-full text-xs sm:text-sm px-3.5 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
               />
             </div>

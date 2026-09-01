@@ -1,4 +1,4 @@
-﻿// CSV / JSON エクスポート・インポートサービス（スプレッドシート定義書準拠 + FAX追加）
+// CSV / JSON エクスポート・インポートサービス（スプレッドシート定義書準拠 + FAX追加）
 import Papa from 'papaparse';
 import type { BusinessCard, AiResearch } from '../types';
 import { db } from './db';
@@ -16,6 +16,7 @@ export const CARDS_CSV_HEADERS = [
   'map_url',
   'tel_company',
   'tel_direct',
+  'tel_extension',
   'fax',
   'email',
   'website_url',
@@ -50,6 +51,7 @@ export function exportCardsToCsv(cards: BusinessCard[]): string {
     map_url: c.map_url || '',
     tel_company: c.tel_company || '',
     tel_direct: c.tel_direct || '',
+    tel_extension: c.tel_extension || '',
     fax: c.fax || '',
     email: c.email || '',
     website_url: c.website_url || '',
@@ -119,6 +121,7 @@ export function parseCardsCsv(csvString: string): Promise<BusinessCard[]> {
             map_url: row.map_url || (row.address ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(row.address)}` : null),
             tel_company: row.tel_company || null,
             tel_direct: row.tel_direct || null,
+            tel_extension: row.tel_extension || null,
             fax: row.fax || null,
             email: row.email || null,
             website_url: row.website_url || null,

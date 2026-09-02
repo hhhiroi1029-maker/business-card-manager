@@ -63,26 +63,34 @@ let inMemoryCards: BusinessCard[] = [];
 let inMemoryResearches: AiResearch[] = [];
 
 export function shouldSkipLocalStorage(): boolean {
-  const settings = loadAppSettings();
-  return settings.mobileNoLocalStorage && isMobileEnvironment();
+  // モバイル環境（スマホ）では常にローカル保存を行わず、完全クラウド直結とする
+  return isMobileEnvironment();
 }
 
 export async function initializeDatabase(): Promise<void> {
+  // モバイル環境（スマホ）の場合、端末内の IndexedDB を完全にクリアしてメモリのみで動作
+  if (isMobileEnvironment()) {
+    try {
+      await db.cards.clear();
+      await db.ai_researches.clear();
+      inMemoryCards = [];
+      inMemoryResearches = [];
+      console.log('📱 スマホ環境: 端末内ローカルデータを完全にクリアしました（完全クラウド直結モード）');
+    } catch (e) {
+      console.error('ローカルデータクリアエラー:', e);
+    }
+    return;
+  }
+
   const isAlreadyInit = localStorage.getItem(INITIALIZED_FLAG_KEY);
   if (isAlreadyInit) {
     return;
   }
 
-  // 初回のみサンプルデータを投入
-  if (shouldSkipLocalStorage()) {
-    inMemoryCards = [...INITIAL_SAMPLE_CARDS];
-    inMemoryResearches = [...INITIAL_SAMPLE_RESEARCHES];
-  } else {
-    const count = await db.cards.count();
-    if (count === 0) {
-      await db.cards.bulkAdd(INITIAL_SAMPLE_CARDS);
-      await db.ai_researches.bulkAdd(INITIAL_SAMPLE_RESEARCHES);
-    }
+  const count = await db.cards.count();
+  if (count === 0) {
+    await db.cards.bulkAdd(INITIAL_SAMPLE_CARDS);
+    await db.ai_researches.bulkAdd(INITIAL_SAMPLE_RESEARCHES);
   }
   localStorage.setItem(INITIALIZED_FLAG_KEY, 'true');
 }

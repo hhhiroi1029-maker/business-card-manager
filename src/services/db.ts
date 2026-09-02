@@ -1,6 +1,7 @@
-﻿import Dexie, { type Table } from 'dexie';
+import Dexie, { type Table } from 'dexie';
 import type { BusinessCard, AiResearch, AppSettings } from '../types';
 import { INITIAL_SAMPLE_CARDS, INITIAL_SAMPLE_RESEARCHES } from '../utils/sampleData';
+import { createDuplicateKey } from '../utils/formatters';
 
 class BusinessCardDatabase extends Dexie {
   cards!: Table<BusinessCard, string>;
@@ -197,4 +198,51 @@ export async function deleteAiResearch(researchId: string): Promise<void> {
     return;
   }
   await db.ai_researches.delete(researchId);
+}
+
+/**
+ * 会社名と氏名から既存の名刺を検索（重複防止用）
+ */
+export async function findExistingCardByPerson(
+  companyName: string | null | undefined,
+  fullName: string | null | undefined
+): Promise<BusinessCard | undefined> {
+  const targetKey = createDuplicateKey(companyName, fullName);
+  if (!targetKey) return undefined;
+
+  const allCards = await getAllCards();
+  return allCards.find(c => createDuplicateKey(c.company_name, c.full_name) === targetKey);
+}
+
+/**
+ * 重複名刺のクリーンアップ（同一人物の名刺が複数ある場合、最新1件を残して古い重複を自動削除）
+ */
+export async function cleanupDuplicateCards(): Promise<{ removedCards: BusinessCard[]; remainingCards: BusinessCard[] }> {
+  const allCards = await getAllCards();
+  const seenMap = new Map<string, BusinessCard>();
+  const duplicatesToRemove: BusinessCard[] = [];
+  const remainingCards: BusinessCard[] = [];
+
+  // getAllCards は新しい順にソートされているため、最初に見つかったものを「最新」として残す
+  for (const card of allCards) {
+    const key = createDuplicateKey(card.company_name, card.full_name);
+    if (!key) {
+      remainingCards.push(card);
+      continue;
+    }
+
+    if (seenMap.has(key)) {
+      duplicatesToRemove.push(card);
+    } else {
+      seenMap.set(key, card);
+      remainingCards.push(card);
+    }
+  }
+
+  // 重複した古い名刺を削除
+  for (const dup of duplicatesToRemove) {
+    await deleteCard(dup.card_id);
+  }
+
+  return { removedCards: duplicatesToRemove, remainingCards };
 }

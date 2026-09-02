@@ -9,6 +9,7 @@ interface SettingsModalProps {
   settings: AppSettings;
   onSave: (newSettings: AppSettings) => void;
   onResetData: () => void;
+  onCleanupDuplicates?: () => void;
 }
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
@@ -16,7 +17,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onClose,
   settings: initialSettings,
   onSave,
-  onResetData
+  onResetData,
+  onCleanupDuplicates
 }) => {
   const [settings, setSettings] = useState<AppSettings>(initialSettings);
   const [testingGas, setTestingGas] = useState(false);
@@ -126,6 +128,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               )}
             </div>
           </div>
+
+          {onCleanupDuplicates && (
+            <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-1.5">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-slate-700">重複名刺の整理・統合</span>
+                <button
+                  type="button"
+                  onClick={onCleanupDuplicates}
+                  className="px-3 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 rounded-lg text-xs font-bold transition-colors"
+                >
+                  重複を統合・整理する
+                </button>
+              </div>
+              <p className="text-[11px] text-slate-500">
+                同じ人物（会社名＋氏名が一致）の名刺が複数ある場合、最新の1枚に自動統合します。
+              </p>
+            </div>
+          )}
 
           <div className="pt-4 border-t border-slate-100 flex items-center justify-between">
             <button

@@ -95,3 +95,21 @@ export function formatDisplayDateTime(dateTimeStr: string | null | undefined): s
     return dateTimeStr;
   }
 }
+
+/**
+ * 会社名・氏名の重複判定用キーを正規化して生成
+ * 例: "株式会社トーショー", "鈴木 孝征" -> "トーショー__鈴木孝征"
+ */
+export function createDuplicateKey(companyName: string | null | undefined, fullName: string | null | undefined): string {
+  const normCompany = (companyName || '')
+    .replace(/[\s　]+/g, '')
+    .replace(/株式会社|有限会社|合同会社|合資会社|\(株\)|\(有\)|\(合\)|（株）|（有）|（合）/g, '')
+    .toLowerCase()
+    .trim();
+  const normName = (fullName || '')
+    .replace(/[\s　]+/g, '')
+    .toLowerCase()
+    .trim();
+  if (!normCompany && !normName) return '';
+  return `${normCompany}__${normName}`;
+}

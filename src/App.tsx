@@ -10,7 +10,8 @@ import {
   loadAppSettings,
   saveAppSettings,
   initializeDatabase,
-  isMobileEnvironment
+  isMobileEnvironment,
+  cleanupDuplicateCards
 } from './services/db';
 import { Header } from './components/layout/Header';
 import { TabBar } from './components/layout/TabBar';
@@ -193,6 +194,23 @@ export const App: React.FC = () => {
     showToast('設定を保存しました', 'success');
   };
 
+  const handleCleanupDuplicates = async () => {
+    if (!window.confirm('同じ人物（会社名＋氏名が一致）の名刺を最新の1件に統合・整理しますか？')) {
+      return;
+    }
+    const { removedCards, remainingCards } = await cleanupDuplicateCards();
+    await loadData();
+    if (removedCards.length > 0) {
+      showToast(`重複名刺 ${removedCards.length} 件を整理・統合しました！`, 'success');
+      if (settings.gasWebhookUrl) {
+        showToast('クラウドスプレッドシートも最新状態に同期中...', 'info');
+        syncCardsBulkToGoogleSheets(settings.gasWebhookUrl, remainingCards).catch(console.error);
+      }
+    } else {
+      showToast('重複している名刺はありませんでした', 'info');
+    }
+  };
+
   return (
     <div className="min-h-screen bg-slate-100 flex flex-col font-sans text-slate-800">
       <Header
@@ -253,6 +271,7 @@ export const App: React.FC = () => {
         isOpen={isScannerOpen}
         onClose={() => setIsScannerOpen(false)}
         settings={settings}
+        existingCards={cards}
         onCardsAdded={handleCardsAdded}
         onShowToast={showToast}
       />
@@ -272,6 +291,7 @@ export const App: React.FC = () => {
         settings={settings}
         onSave={handleSaveSettings}
         onResetData={loadData}
+        onCleanupDuplicates={handleCleanupDuplicates}
       />
 
       <ExportImportModal

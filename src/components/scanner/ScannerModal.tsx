@@ -1,4 +1,4 @@
-﻿import React, { useState, useRef } from 'react';
+import React, { useState, useRef } from 'react';
 import { X, Upload, Camera, FileText, Loader2, Sparkles, Terminal, Copy, Check } from 'lucide-react';
 import type { AppSettings, ScannedCardCandidate, BusinessCard } from '../../types';
 import { CameraCapture } from './CameraCapture';
@@ -10,6 +10,7 @@ interface ScannerModalProps {
   isOpen: boolean;
   onClose: () => void;
   settings: AppSettings;
+  existingCards?: BusinessCard[];
   onCardsAdded: (cards: BusinessCard[]) => void;
   onShowToast: (text: string, type?: 'success' | 'error' | 'info' | 'warning') => void;
 }
@@ -18,6 +19,7 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
   isOpen,
   onClose,
   settings,
+  existingCards = [],
   onCardsAdded,
   onShowToast
 }) => {
@@ -211,6 +213,7 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
           ) : mode === 'PREVIEW' ? (
             <MultiCardPreview
               candidates={candidates}
+              existingCards={existingCards}
               inputSource={inputSource}
               onSaveCards={handleSaveAll}
               onCancel={() => setMode('SELECT')}

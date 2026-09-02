@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
-import { Edit2, AlertCircle, Building2, User, CheckSquare, Square, Trash2, Check, Terminal, Copy } from 'lucide-react';
+import { Edit2, AlertCircle, Building2, User, CheckSquare, Square, Trash2, Check, Terminal, Copy, RefreshCw } from 'lucide-react';
 import type { ScannedCardCandidate, BusinessCard } from '../../types';
 import { generateCardId } from '../../utils/idGenerator';
-import { generateGoogleMapsUrl, formatPostalCode, formatPhoneNumber } from '../../utils/formatters';
+import { generateGoogleMapsUrl, formatPostalCode, formatPhoneNumber, createDuplicateKey } from '../../utils/formatters';
 
 interface MultiCardPreviewProps {
   candidates: ScannedCardCandidate[];
+  existingCards?: BusinessCard[];
   inputSource: 'MOBILE_CAMERA' | 'PC_PDF' | 'PC_JPEG' | 'MANUAL';
   onSaveCards: (cards: BusinessCard[]) => void;
   onCancel: () => void;
@@ -13,6 +14,7 @@ interface MultiCardPreviewProps {
 
 export const MultiCardPreview: React.FC<MultiCardPreviewProps> = ({
   candidates: initialCandidates,
+  existingCards = [],
   inputSource,
   onSaveCards,
   onCancel
@@ -64,29 +66,40 @@ export const MultiCardPreview: React.FC<MultiCardPreviewProps> = ({
     const now = new Date().toISOString().replace('T', ' ').substring(0, 19);
 
     const cardsToSave: BusinessCard[] = selected.map((item, index) => {
-      const cardId = generateCardId(index);
+      const dupKey = createDuplicateKey(item.company_name, item.full_name);
+      const existingCard = dupKey
+        ? existingCards.find(c => createDuplicateKey(c.company_name, c.full_name) === dupKey)
+        : undefined;
+
+      const cardId = existingCard ? existingCard.card_id : generateCardId(index);
+      const createdAt = existingCard?.created_at || now;
+
+      if (existingCard) {
+        appendLog(`🔄 既存名刺 (${item.company_name} / ${item.full_name}) を最新データへ上書き更新します [ID: ${cardId}]`);
+      }
+
       return {
         card_id: cardId,
         company_name: item.company_name || '名称未設定',
-        company_kana: item.company_kana || null,
-        department: item.department || null,
-        position: item.position || null,
+        company_kana: item.company_kana || existingCard?.company_kana || null,
+        department: item.department || existingCard?.department || null,
+        position: item.position || existingCard?.position || null,
         full_name: item.full_name || '氏名未設定',
-        full_name_kana: item.full_name_kana || null,
-        postal_code: formatPostalCode(item.postal_code),
-        address: item.address || null,
-        map_url: generateGoogleMapsUrl(item.address),
-        tel_company: formatPhoneNumber(item.tel_company),
-        tel_direct: formatPhoneNumber(item.tel_direct),
-        tel_extension: item.tel_extension || null,
-        fax: formatPhoneNumber(item.fax),
-        email: item.email || null,
-        website_url: item.website_url || null,
-        image_url: item.croppedImageUrl || null,
+        full_name_kana: item.full_name_kana || existingCard?.full_name_kana || null,
+        postal_code: formatPostalCode(item.postal_code) || existingCard?.postal_code || null,
+        address: item.address || existingCard?.address || null,
+        map_url: generateGoogleMapsUrl(item.address) || existingCard?.map_url || null,
+        tel_company: formatPhoneNumber(item.tel_company) || existingCard?.tel_company || null,
+        tel_direct: formatPhoneNumber(item.tel_direct) || existingCard?.tel_direct || null,
+        tel_extension: item.tel_extension || existingCard?.tel_extension || null,
+        fax: formatPhoneNumber(item.fax) || existingCard?.fax || null,
+        email: item.email || existingCard?.email || null,
+        website_url: item.website_url || existingCard?.website_url || null,
+        image_url: item.croppedImageUrl || existingCard?.image_url || null,
         input_source: inputSource,
         ocr_status: item.ocr_status || 'COMPLETED',
-        memo: null,
-        created_at: now,
+        memo: existingCard?.memo || null,
+        created_at: createdAt,
         updated_at: now,
         box_2d: item.box_2d
       };
@@ -180,32 +193,43 @@ export const MultiCardPreview: React.FC<MultiCardPreviewProps> = ({
               </div>
 
               <div className="flex-1 min-w-0 w-full space-y-2">
-                <div className="hidden sm:flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    {card.ocr_status === 'NEEDS_REVIEW' && (
-                      <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200 flex items-center gap-1">
-                        <AlertCircle className="w-3 h-3" /> 要確認
-                      </span>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setEditingTempId(editingTempId === card.tempId ? null : card.tempId)}
-                      className="text-xs text-indigo-600 hover:text-indigo-700 flex items-center gap-1 font-medium px-2 py-1 bg-indigo-50 rounded-lg hover:bg-indigo-100 transition-colors"
-                    >
-                      <Edit2 className="w-3.5 h-3.5" />
-                      {editingTempId === card.tempId ? '完了' : '編集'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => removeCandidate(card.tempId)}
-                      className="text-slate-400 hover:text-rose-600 p-1 rounded hover:bg-rose-50"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
+                {(() => {
+                  const dupKey = createDuplicateKey(card.company_name, card.full_name);
+                  const isExisting = dupKey && existingCards.some(c => createDuplicateKey(c.company_name, c.full_name) === dupKey);
+                  return (
+                    <div className="hidden sm:flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        {card.ocr_status === 'NEEDS_REVIEW' && (
+                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200 flex items-center gap-1">
+                            <AlertCircle className="w-3 h-3" /> 要確認
+                          </span>
+                        )}
+                        {isExisting && (
+                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 flex items-center gap-1">
+                            <RefreshCw className="w-3 h-3 text-indigo-500" /> 既存名刺を上書き更新
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setEditingTempId(editingTempId === card.tempId ? null : card.tempId)}
+                          className="text-xs text-indigo-600 hover:text-indigo-700 flex items-center gap-1 font-medium px-2 py-1 bg-indigo-50 rounded-lg hover:bg-indigo-100 transition-colors"
+                        >
+                          <Edit2 className="w-3.5 h-3.5" />
+                          {editingTempId === card.tempId ? '完了' : '編集'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => removeCandidate(card.tempId)}
+                          className="text-slate-400 hover:text-rose-600 p-1 rounded hover:bg-rose-50"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 {editingTempId === card.tempId ? (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 text-xs border-t border-slate-100">

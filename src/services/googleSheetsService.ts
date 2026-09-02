@@ -227,3 +227,56 @@ export async function syncResearchToGoogleSheets(
     return { success: false, error: error.message };
   }
 }
+
+/**
+ * スプレッドシートに登録されていない不要・孤立した名刺画像ファイルをGoogle Driveから自動削除
+ */
+export async function cleanupOrphanImagesFromDrive(
+  webhookUrl: string,
+  onLog?: (msg: string) => void
+): Promise<GasSyncResponse> {
+  const log = (m: string) => {
+    console.log(m);
+    if (onLog) onLog(m);
+  };
+
+  if (!webhookUrl || !webhookUrl.trim()) {
+    return { success: false, message: 'Webhook URLが未設定です' };
+  }
+
+  log('🧹 データベースとリンクしていない不要な写真の自動クリーンアップを実行中...');
+
+  try {
+    const cleanUrl = webhookUrl.trim();
+    // GET または POST で実行
+    const res = await fetch(`${cleanUrl}?action=cleanup_orphan_images`, {
+      method: 'GET'
+    });
+
+    if (res.ok) {
+      try {
+        const data = await res.json();
+        const msg = data.message || `不要な写真 ${data.removed_count || 0} 件を削除しました`;
+        log(`✅ ${msg}`);
+        return { success: true, message: msg };
+      } catch {
+        log('✅ 不要な写真のクリーンアップリクエストを送信しました');
+        return { success: true, message: '不要な写真のクリーンアップリクエストを送信しました' };
+      }
+    }
+
+    // fallback POST
+    await fetch(cleanUrl, {
+      method: 'POST',
+      mode: 'no-cors',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ action: 'cleanup_orphan_images' })
+    });
+
+    log('✅ Google Apps Script へ写真クリーンアップを送信しました');
+    return { success: true, message: 'Google Drive 上の未リンク写真のクリーンアップリクエストを送信しました' };
+  } catch (error: any) {
+    log(`❌ 写真クリーンアップエラー: ${error.message}`);
+    return { success: false, error: error.message };
+  }
+}

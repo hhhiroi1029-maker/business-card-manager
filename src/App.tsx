@@ -22,7 +22,7 @@ import { ScannerModal } from './components/scanner/ScannerModal';
 import { SettingsModal } from './components/common/SettingsModal';
 import { ExportImportModal } from './components/common/ExportImportModal';
 import { ToastContainer } from './components/common/Toast';
-import { syncCardsBulkToGoogleSheets, fetchCardsFromGoogleSheets, deleteCardFromGoogleSheets } from './services/googleSheetsService';
+import { syncCardsBulkToGoogleSheets, fetchCardsFromGoogleSheets, deleteCardFromGoogleSheets, cleanupOrphanImagesFromDrive } from './services/googleSheetsService';
 import { generateCardId } from './utils/idGenerator';
 
 export const App: React.FC = () => {
@@ -211,6 +211,23 @@ export const App: React.FC = () => {
     }
   };
 
+  const handleCleanupOrphanImages = async () => {
+    if (!settings.gasWebhookUrl) {
+      showToast('Google Apps Script の Webhook URL が未設定です', 'warning');
+      return;
+    }
+    if (!window.confirm('データベース（スプレッドシートやアプリ）に登録されていない不要な名刺写真ファイルを Google Drive から自動削除しますか？')) {
+      return;
+    }
+    showToast('不要な写真の自動クリーンアップを実行中...', 'info');
+    const res = await cleanupOrphanImagesFromDrive(settings.gasWebhookUrl);
+    if (res.success) {
+      showToast(res.message || '未リンク写真のクリーンアップが完了しました！', 'success');
+    } else {
+      showToast(`クリーンアップエラー: ${res.error || res.message}`, 'error');
+    }
+  };
+
   return (
     <div className="min-h-screen bg-slate-100 flex flex-col font-sans text-slate-800">
       <Header
@@ -292,6 +309,7 @@ export const App: React.FC = () => {
         onSave={handleSaveSettings}
         onResetData={loadData}
         onCleanupDuplicates={handleCleanupDuplicates}
+        onCleanupOrphanImages={handleCleanupOrphanImages}
       />
 
       <ExportImportModal

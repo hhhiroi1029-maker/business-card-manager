@@ -10,6 +10,7 @@ interface SettingsModalProps {
   onSave: (newSettings: AppSettings) => void;
   onResetData: () => void;
   onCleanupDuplicates?: () => void;
+  onCleanupOrphanImages?: () => void;
 }
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
@@ -18,7 +19,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   settings: initialSettings,
   onSave,
   onResetData,
-  onCleanupDuplicates
+  onCleanupDuplicates,
+  onCleanupOrphanImages
 }) => {
   const [settings, setSettings] = useState<AppSettings>(initialSettings);
   const [testingGas, setTestingGas] = useState(false);
@@ -143,6 +145,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
               <p className="text-[11px] text-slate-500">
                 同じ人物（会社名＋氏名が一致）の名刺が複数ある場合、最新の1枚に自動統合します。
+              </p>
+            </div>
+          )}
+
+          {onCleanupOrphanImages && (
+            <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-1.5">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-slate-700">未リンク写真の自動削除</span>
+                <button
+                  type="button"
+                  onClick={onCleanupOrphanImages}
+                  className="px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-300 rounded-lg text-xs font-bold transition-colors"
+                >
+                  不要な写真を削除
+                </button>
+              </div>
+              <p className="text-[11px] text-slate-500">
+                スプレッドシートやアプリの名刺にリンクしていない、Google Drive 上の不要な名刺写真ゴミファイルを自動検知して削除します。
               </p>
             </div>
           )}

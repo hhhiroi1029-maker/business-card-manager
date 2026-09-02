@@ -80,20 +80,22 @@ export const App: React.FC = () => {
   }, [showToast]);
 
   const handleRefreshCloud = useCallback(async () => {
-    if (!settings.gasWebhookUrl) {
-      showToast('設定画面から GAS Webhook URL を登録してください', 'warning');
-      return;
-    }
+    const targetUrl = settings.gasWebhookUrl || 'https://script.google.com/macros/s/AKfycbwTJ1oUE6UsUyVCMWGbVNwnJlCzHgweAAPq4RowhhW0rYXHpvyMepCDSDBn3VknTjPe-w/exec';
 
     try {
       setIsCloudSyncing(true);
       showToast('スプレッドシートから名刺データを取得中...', 'info');
 
-      const remoteCards = await fetchCardsFromGoogleSheets(settings.gasWebhookUrl);
+      const remoteCards = await fetchCardsFromGoogleSheets(targetUrl);
       if (remoteCards.length > 0) {
         await addMultipleCards(remoteCards);
-        await loadData();
-        showToast(`スプレッドシートから名刺 ${remoteCards.length} 件を同期しました！`, 'success');
+        setCards(remoteCards);
+        setSelectedCard(prev => {
+          if (!prev) return remoteCards[0];
+          const exists = remoteCards.find(c => c.card_id === prev.card_id);
+          return exists || remoteCards[0];
+        });
+        showToast(`スプレッドシートから名刺 ${remoteCards.length} 件を読み込みました！`, 'success');
       } else {
         showToast('スプレッドシートに名刺データがありませんでした', 'info');
       }
@@ -103,13 +105,12 @@ export const App: React.FC = () => {
     } finally {
       setIsCloudSyncing(false);
     }
-  }, [settings.gasWebhookUrl, loadData, showToast]);
+  }, [settings.gasWebhookUrl, showToast]);
 
   useEffect(() => {
-    loadData();
-    if (settings.gasWebhookUrl) {
+    loadData().then(() => {
       handleRefreshCloud();
-    }
+    });
   }, []);
 
   useEffect(() => {

@@ -31,11 +31,11 @@ export const DEFAULT_SETTINGS: AppSettings = {
   geminiModel: 'gemini-2.5-flash',
   useMockOcrIfNoKey: true,
   googleSpreadsheetUrl: '',
-  gasWebhookUrl: '',
-  autoSyncGoogleSheets: false,
+  gasWebhookUrl: 'https://script.google.com/macros/s/AKfycbwTJ1oUE6UsUyVCMWGbVNwnJlCzHgweAAPq4RowhhW0rYXHpvyMepCDSDBn3VknTjPe-w/exec',
+  autoSyncGoogleSheets: true,
   storageMode: 'LOCAL',
   saveImagesToDriveOnly: false,
-  mobileNoLocalStorage: false
+  mobileNoLocalStorage: true
 };
 
 export function loadAppSettings(): AppSettings {
@@ -43,7 +43,7 @@ export function loadAppSettings(): AppSettings {
     const saved = localStorage.getItem(SETTINGS_KEY);
     if (saved) {
       const parsed = JSON.parse(saved);
-      return { ...DEFAULT_SETTINGS, ...parsed };
+      return { ...DEFAULT_SETTINGS, ...parsed, gasWebhookUrl: parsed.gasWebhookUrl || DEFAULT_SETTINGS.gasWebhookUrl };
     }
   } catch (err) {
     console.error('設定の読み込みに失敗しました:', err);
@@ -61,23 +61,24 @@ export function saveAppSettings(settings: AppSettings): void {
 
 let inMemoryCards: BusinessCard[] = [];
 let inMemoryResearches: AiResearch[] = [];
+let isMobileDbCleared = false;
 
 export function shouldSkipLocalStorage(): boolean {
-  // モバイル環境（スマホ）では常にローカル保存を行わず、完全クラウド直結とする
   return isMobileEnvironment();
 }
 
 export async function initializeDatabase(): Promise<void> {
-  // モバイル環境（スマホ）の場合、端末内の IndexedDB を完全にクリアしてメモリのみで動作
+  // モバイル環境の場合、起動時に1度だけ IndexedDB の過去ゴミデータを消去
   if (isMobileEnvironment()) {
-    try {
-      await db.cards.clear();
-      await db.ai_researches.clear();
-      inMemoryCards = [];
-      inMemoryResearches = [];
-      console.log('📱 スマホ環境: 端末内ローカルデータを完全にクリアしました（完全クラウド直結モード）');
-    } catch (e) {
-      console.error('ローカルデータクリアエラー:', e);
+    if (!isMobileDbCleared) {
+      isMobileDbCleared = true;
+      try {
+        await db.cards.clear();
+        await db.ai_researches.clear();
+        console.log('📱 スマホ環境: 端末内ローカルデータをクリアしました（完全クラウド直結）');
+      } catch (e) {
+        console.error('ローカルデータクリアエラー:', e);
+      }
     }
     return;
   }
@@ -121,11 +122,7 @@ export async function addCard(card: BusinessCard): Promise<string> {
 
 export async function addMultipleCards(cards: BusinessCard[]): Promise<void> {
   if (shouldSkipLocalStorage()) {
-    for (const c of cards) {
-      const idx = inMemoryCards.findIndex(item => item.card_id === c.card_id);
-      if (idx >= 0) inMemoryCards[idx] = c;
-      else inMemoryCards.unshift(c);
-    }
+    inMemoryCards = [...cards];
     return;
   }
   await db.cards.bulkPut(cards);

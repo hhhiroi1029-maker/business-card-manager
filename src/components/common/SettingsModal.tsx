@@ -7,20 +7,24 @@ interface SettingsModalProps {
   isOpen: boolean;
   onClose: () => void;
   settings: AppSettings;
+  totalCardsCount?: number;
   onSave: (newSettings: AppSettings) => void;
   onResetData: () => void;
   onCleanupDuplicates?: () => void;
   onCleanupOrphanImages?: () => void;
+  onUploadAllCards?: () => void;
 }
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   isOpen,
   onClose,
   settings: initialSettings,
+  totalCardsCount = 0,
   onSave,
   onResetData,
   onCleanupDuplicates,
-  onCleanupOrphanImages
+  onCleanupOrphanImages,
+  onUploadAllCards
 }) => {
   const [settings, setSettings] = useState<AppSettings>(initialSettings);
   const [testingGas, setTestingGas] = useState(false);
@@ -56,7 +60,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <Sparkles className="w-5 h-5 text-indigo-600" />
             <h2 className="text-base font-bold text-slate-800">アプリ設定 & クラウド連携</h2>
             <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
-              v2.3 (内線・重複防止・ゴミ写真自動削除)
+              v2.4 (全件アップロード・内線対応)
             </span>
           </div>
           <button onClick={onClose} className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg">
@@ -130,6 +134,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               )}
             </div>
           </div>
+
+          {onUploadAllCards && (
+            <div className="p-3 bg-indigo-50 rounded-xl border border-indigo-200 space-y-1.5">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-indigo-900">スプレッドシートへ全件送信</span>
+                <button
+                  type="button"
+                  onClick={onUploadAllCards}
+                  className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold transition-colors shadow-xs"
+                >
+                  端末の全名刺 ({totalCardsCount}件) を送信
+                </button>
+              </div>
+              <p className="text-[11px] text-indigo-600/80">
+                端末内に保存されているすべての名刺データを、Googleスプレッドシートへ一括書き込み（アップロード）します。
+              </p>
+            </div>
+          )}
 
           {onCleanupDuplicates && (
             <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-1.5">

@@ -228,6 +228,28 @@ export const App: React.FC = () => {
     }
   };
 
+  const handleUploadAllCardsToCloud = async () => {
+    if (!settings.gasWebhookUrl) {
+      showToast('設定画面から GAS Webhook URL を登録してください', 'warning');
+      return;
+    }
+    if (cards.length === 0) {
+      showToast('アップロードする名刺データが端末内にありません', 'info');
+      return;
+    }
+    try {
+      showToast(`名刺 ${cards.length} 件をスプレッドシートへ一括アップロード中...`, 'info');
+      const res = await syncCardsBulkToGoogleSheets(settings.gasWebhookUrl, cards);
+      if (res.success) {
+        showToast(`名刺 ${cards.length} 件をスプレッドシートへ送信完了しました！`, 'success');
+      } else {
+        showToast(`アップロード失敗: ${res.error || res.message}`, 'error');
+      }
+    } catch (err: any) {
+      showToast(`アップロードエラー: ${err.message}`, 'error');
+    }
+  };
+
   return (
     <div className="min-h-screen bg-slate-100 flex flex-col font-sans text-slate-800">
       <Header
@@ -306,10 +328,12 @@ export const App: React.FC = () => {
         isOpen={isSettingsOpen}
         onClose={() => setIsSettingsOpen(false)}
         settings={settings}
+        totalCardsCount={cards.length}
         onSave={handleSaveSettings}
         onResetData={loadData}
         onCleanupDuplicates={handleCleanupDuplicates}
         onCleanupOrphanImages={handleCleanupOrphanImages}
+        onUploadAllCards={handleUploadAllCardsToCloud}
       />
 
       <ExportImportModal

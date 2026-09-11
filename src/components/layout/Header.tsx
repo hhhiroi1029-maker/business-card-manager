@@ -38,8 +38,8 @@ export const Header: React.FC<HeaderProps> = ({
               <h1 className="text-base sm:text-lg font-black tracking-tight text-slate-800">
                 名刺管理 ＆ 営業支援 AI
               </h1>
-              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-600 text-white shadow-xs">
-                v2.5 (完全クラウド直結)
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-black bg-indigo-600 text-white shadow-xs">
+                v2.6
               </span>
               <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200/60">
                 <Sparkles className="w-3 h-3 text-indigo-500" />

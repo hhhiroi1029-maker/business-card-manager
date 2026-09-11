@@ -53,24 +53,44 @@ export const CardDetail: React.FC<CardDetailProps> = ({
     }
   };
 
-  const getDirectImageUrl = (url?: string | null): string => {
-    if (!url) return '';
-    if (url.includes('drive.google.com/file/d/')) {
-      const match = url.match(/drive\.google\.com\/file\/d\/([^/]+)/);
-      if (match && match[1]) {
-        return `https://drive.google.com/thumbnail?id=${match[1]}&sz=w1200`;
-      }
-    }
-    if (url.includes('drive.google.com/uc?export=view&id=')) {
-      const match = url.match(/id=([^&]+)/);
-      if (match && match[1]) {
-        return `https://drive.google.com/thumbnail?id=${match[1]}&sz=w1200`;
-      }
-    }
-    return url;
+  const extractDriveFileId = (url?: string | null): string | null => {
+    if (!url) return null;
+    const match = url.match(/\/file\/d\/([a-zA-Z0-9_-]+)/) ||
+                  url.match(/[?&]id=([a-zA-Z0-9_-]+)/) ||
+                  url.match(/\/d\/([a-zA-Z0-9_-]+)/);
+    return match && match[1] ? match[1] : null;
   };
 
-  const displayImageUrl = getDirectImageUrl(card.image_url);
+  const getDriveImageCandidates = (url?: string | null): string[] => {
+    if (!url) return [];
+    if (url.startsWith('data:image') || url.startsWith('blob:')) {
+      return [url];
+    }
+    const fileId = extractDriveFileId(url);
+    if (!fileId) return [url];
+    return [
+      `https://lh3.googleusercontent.com/d/${fileId}`,
+      `https://drive.google.com/thumbnail?id=${fileId}&sz=w1200`,
+      `https://drive.google.com/uc?export=view&id=${fileId}`,
+      url
+    ];
+  };
+
+  const [imageCandidateIdx, setImageCandidateIdx] = useState(0);
+  const [imageHasError, setImageHasError] = useState(false);
+
+  const fileId = extractDriveFileId(card.image_url);
+  const candidates = getDriveImageCandidates(card.image_url);
+  const currentImageSrc = candidates[imageCandidateIdx] || card.image_url || '';
+  const rawDriveUrl = fileId ? `https://drive.google.com/file/d/${fileId}/view` : card.image_url;
+
+  const handleImageError = () => {
+    if (imageCandidateIdx < candidates.length - 1) {
+      setImageCandidateIdx(prev => prev + 1);
+    } else {
+      setImageHasError(true);
+    }
+  };
 
   return (
     <div className="h-full flex flex-col bg-slate-100 overflow-hidden">
@@ -102,41 +122,44 @@ export const CardDetail: React.FC<CardDetailProps> = ({
                 </span>
               )}
             </div>
-            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-xs">
-              <span className="font-black text-slate-900 text-sm">
-                {card.full_name} 様
-              </span>
-              {card.full_name_kana && (
-                <span className="text-[11px] text-slate-400">({card.full_name_kana})</span>
-              )}
-              {(card.department || card.position) && (
-                <span className="text-slate-500 font-medium text-xs">
-                  ・ {[card.department, card.position].filter(Boolean).join(' ')}
-                </span>
-              )}
-            </div>
+            <p className="text-xs text-slate-500 font-medium">
+              ID: <span className="font-mono">{card.card_id}</span>
+            </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        {/* アクションボタン */}
+        <div className="flex items-center gap-1.5 sm:gap-2">
+          {card.email && (
+            <button
+              onClick={() => setIsOutlookSearchOpen(true)}
+              className="px-2.5 py-1.5 sm:px-3 sm:py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200/80 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-1.5 transition-colors shadow-xs"
+              title="Outlook Web でメール検索"
+            >
+              <Mail className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-indigo-600" />
+              <span className="hidden md:inline">メール検索</span>
+            </button>
+          )}
+
           <button
             onClick={() => onEdit(card)}
-            className="px-3 py-1.5 text-xs font-bold text-indigo-600 hover:text-indigo-700 bg-indigo-50 hover:bg-indigo-100 rounded-xl flex items-center gap-1.5 transition-colors"
+            className="p-1.5 sm:p-2 text-slate-600 hover:text-indigo-600 hover:bg-slate-100 rounded-xl transition-colors"
+            title="編集"
           >
-            <Edit2 className="w-3.5 h-3.5" /> 編集
+            <Edit2 className="w-4 h-4 sm:w-5 sm:h-5" />
           </button>
           <button
             onClick={handleDelete}
-            className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition-colors"
-            title="名刺を削除"
+            className="p-1.5 sm:p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition-colors"
+            title="削除"
           >
-            <Trash2 className="w-4 h-4" />
+            <Trash2 className="w-4 h-4 sm:w-5 sm:h-5" />
           </button>
         </div>
       </div>
 
       {/* タブ切り替え */}
-      <div className="px-4 bg-white border-b border-slate-200 flex gap-6 shrink-0">
+      <div className="flex items-center gap-4 px-4 sm:px-6 bg-white border-b border-slate-200 shrink-0">
         <button
           onClick={() => setActiveTab('info')}
           className={`py-3 text-xs sm:text-sm font-bold border-b-2 transition-all flex items-center gap-2 ${
@@ -173,21 +196,53 @@ export const CardDetail: React.FC<CardDetailProps> = ({
             <div className="bg-white rounded-2xl p-5 sm:p-6 border border-slate-200 shadow-sm flex flex-col sm:flex-row gap-5 items-start">
               {/* 名刺画像エリア */}
               <div className="w-full sm:w-56 aspect-[16/10] sm:aspect-[1.58/1] bg-slate-100 rounded-xl overflow-hidden border border-slate-200 shrink-0 relative group shadow-inner flex items-center justify-center">
-                {displayImageUrl ? (
-                  <>
-                    <img
-                      src={displayImageUrl}
-                      alt={card.company_name}
-                      className="w-full h-full object-cover cursor-pointer hover:opacity-95 transition-opacity"
-                      onClick={() => setIsImageModalOpen(true)}
-                    />
-                    <button
-                      onClick={() => setIsImageModalOpen(true)}
-                      className="absolute bottom-2 right-2 p-1.5 bg-slate-900/70 hover:bg-slate-900 text-white rounded-lg opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1 text-[10px]"
-                    >
-                      <Maximize2 className="w-3 h-3" /> 拡大
-                    </button>
-                  </>
+                {card.image_url ? (
+                  imageHasError ? (
+                    <div className="text-center p-3 flex flex-col items-center justify-center gap-1.5 w-full h-full bg-slate-50">
+                      <AlertCircle className="w-5 h-5 text-amber-500" />
+                      <span className="text-[10px] text-slate-600 font-bold">画像を直接読み込めません</span>
+                      {rawDriveUrl && (
+                        <a
+                          href={rawDriveUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="mt-0.5 px-2.5 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-[10px] font-bold flex items-center gap-1 shadow-xs transition-colors"
+                        >
+                          <ExternalLink className="w-3 h-3" /> Driveで原本を開く
+                        </a>
+                      )}
+                    </div>
+                  ) : (
+                    <>
+                      <img
+                        src={currentImageSrc}
+                        alt={card.company_name}
+                        onError={handleImageError}
+                        className="w-full h-full object-cover cursor-pointer hover:opacity-95 transition-opacity"
+                        onClick={() => setIsImageModalOpen(true)}
+                      />
+                      <div className="absolute bottom-2 right-2 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                        {rawDriveUrl && (
+                          <a
+                            href={rawDriveUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={e => e.stopPropagation()}
+                            className="p-1.5 bg-slate-900/70 hover:bg-slate-900 text-white rounded-lg flex items-center gap-1 text-[10px]"
+                            title="Google Driveで原本を開く"
+                          >
+                            <ExternalLink className="w-3 h-3" />
+                          </a>
+                        )}
+                        <button
+                          onClick={() => setIsImageModalOpen(true)}
+                          className="p-1.5 bg-slate-900/70 hover:bg-slate-900 text-white rounded-lg flex items-center gap-1 text-[10px]"
+                        >
+                          <Maximize2 className="w-3 h-3" /> 拡大
+                        </button>
+                      </div>
+                    </>
+                  )
                 ) : (
                   <div className="text-center p-4">
                     <Building2 className="w-8 h-8 mx-auto text-slate-300 mb-1" />
@@ -374,14 +429,14 @@ export const CardDetail: React.FC<CardDetailProps> = ({
       </div>
 
       {/* 画像拡大モーダル */}
-      {isImageModalOpen && displayImageUrl && (
+      {isImageModalOpen && card.image_url && !imageHasError && (
         <div
           onClick={() => setIsImageModalOpen(false)}
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md animate-fade-in cursor-zoom-out"
         >
           <div className="relative max-w-4xl w-full max-h-[90vh] flex items-center justify-center">
             <img
-              src={displayImageUrl}
+              src={currentImageSrc}
               alt={card.company_name}
               className="max-w-full max-h-[85vh] object-contain rounded-2xl shadow-2xl border border-white/20"
             />

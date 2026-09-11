@@ -34,6 +34,14 @@ export const CardDetail: React.FC<CardDetailProps> = ({
   const [activeTab, setActiveTab] = useState<'info' | 'research'>('info');
   const [isImageModalOpen, setIsImageModalOpen] = useState(false);
   const [isOutlookSearchOpen, setIsOutlookSearchOpen] = useState(false);
+  const [imageCandidateIdx, setImageCandidateIdx] = useState(0);
+  const [imageHasError, setImageHasError] = useState(false);
+
+  // カードが切り替わったら画像状態をリセット
+  React.useEffect(() => {
+    setImageCandidateIdx(0);
+    setImageHasError(false);
+  }, [card?.card_id, card?.image_url]);
 
   if (!card) {
     return (
@@ -75,9 +83,6 @@ export const CardDetail: React.FC<CardDetailProps> = ({
       url
     ];
   };
-
-  const [imageCandidateIdx, setImageCandidateIdx] = useState(0);
-  const [imageHasError, setImageHasError] = useState(false);
 
   const fileId = extractDriveFileId(card.image_url);
   const candidates = getDriveImageCandidates(card.image_url);

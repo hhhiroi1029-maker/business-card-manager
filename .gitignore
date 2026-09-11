@@ -33,3 +33,4 @@ android/local.properties
 *.apk
 *.aab
 .vercel
+.env*

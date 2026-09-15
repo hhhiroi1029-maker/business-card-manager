@@ -98,7 +98,7 @@ export const CardDetail: React.FC<CardDetailProps> = ({
   };
 
   return (
-    <div className="h-full flex flex-col bg-slate-100 overflow-hidden">
+    <div className="h-full min-h-0 flex flex-col bg-slate-100 overflow-hidden">
       {/* 詳細ヘッダー */}
       <div className="p-3 sm:p-6 bg-white border-b border-slate-200 flex items-center justify-between shrink-0 shadow-xs">
         <div className="flex items-center gap-2 sm:gap-3 min-w-0">
@@ -194,7 +194,7 @@ export const CardDetail: React.FC<CardDetailProps> = ({
       </div>
 
       {/* メインコンテンツ */}
-      <div className="flex-1 overflow-y-auto p-4 sm:p-6 pb-32 sm:pb-8">
+      <div className="flex-1 overflow-y-auto min-h-0 p-4 sm:p-6 pb-32 sm:pb-8">
         {activeTab === 'info' ? (
           <div className="max-w-3xl mx-auto space-y-6">
             {/* 名刺カードヘッダー＆画像プレビュー */}

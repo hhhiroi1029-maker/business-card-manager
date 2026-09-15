@@ -1,4 +1,4 @@
-﻿import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo } from 'react';
 import { Search, ArrowUpDown, CreditCard, AlertCircle } from 'lucide-react';
 import type { BusinessCard, CardFilterOptions } from '../../types';
 import { CardCard } from './CardCard';
@@ -62,7 +62,7 @@ export const CardList: React.FC<CardListProps> = ({
   }, [cards, filter]);
 
   return (
-    <div className="flex flex-col h-full bg-slate-50 border-r border-slate-200">
+    <div className="flex flex-col h-full min-h-0 bg-slate-50 border-r border-slate-200 overflow-hidden">
       <div className="p-4 bg-white border-b border-slate-200/80 space-y-3 shrink-0">
         <div className="relative">
           <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -116,7 +116,7 @@ export const CardList: React.FC<CardListProps> = ({
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto p-4 space-y-3">
+      <div className="flex-1 overflow-y-auto min-h-0 p-4 space-y-3">
         {filteredCards.length > 0 ? (
           filteredCards.map(card => (
             <CardCard

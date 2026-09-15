@@ -252,7 +252,7 @@ export const App: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-slate-100 flex flex-col font-sans text-slate-800">
+    <div className="h-screen h-[100dvh] bg-slate-100 flex flex-col font-sans text-slate-800 overflow-hidden">
       <Header
         totalCardsCount={cards.length}
         settings={settings}
@@ -265,8 +265,8 @@ export const App: React.FC = () => {
         onOpenManualCreate={handleCreateNewCard}
       />
 
-      <div className="flex-1 flex overflow-hidden">
-        <div className={`w-full md:w-96 md:border-r border-slate-200 flex flex-col ${isMobile && showMobileDetail ? 'hidden' : 'flex'}`}>
+      <div className="flex-1 flex overflow-hidden min-h-0">
+        <div className={`w-full md:w-96 md:border-r border-slate-200 flex flex-col h-full min-h-0 overflow-hidden ${isMobile && showMobileDetail ? 'hidden' : 'flex'}`}>
           <CardList
             cards={cards}
             selectedCard={selectedCard}
@@ -276,7 +276,7 @@ export const App: React.FC = () => {
           />
         </div>
 
-        <div className={`flex-1 overflow-y-auto bg-slate-50 ${isMobile && !showMobileDetail ? 'hidden' : 'block'}`}>
+        <div className={`flex-1 flex flex-col h-full min-h-0 overflow-hidden bg-slate-50 ${isMobile && !showMobileDetail ? 'hidden' : 'flex'}`}>
           <CardDetail
             card={selectedCard}
             researches={researches}

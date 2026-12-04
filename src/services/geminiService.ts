@@ -1,4 +1,4 @@
-import type { GeminiOcrResponse, BusinessCard } from '../types';
+import type { GeminiOcrResponse, BusinessCard, GeminiModelOption } from '../types';
 
 const OCR_SYSTEM_INSTRUCTION = `あなたは日本国内のビジネス名刺を文字認識・構造化し、名刺の正確な輪郭を切り出す最高性能のAI-OCRエンジンです。
 入力された画像/PDFに写っている名刺をすべて識別し、各名刺の情報と正確な四隅のバウンディングボックスをJSON配列（cards）として出力してください。
@@ -69,6 +69,119 @@ const ACTIVE_FALLBACK_MODELS = [
   'gemini-2.0-flash'
 ];
 
+// API未取得時・オフライン時に表示するプリセットモデル一覧
+export const PRESET_GEMINI_MODELS: GeminiModelOption[] = [
+  { id: 'gemini-3.7-flash', displayName: 'Gemini 3.7 Flash (最先端・ハイブリッド推論・推奨)', source: 'preset' },
+  { id: 'gemini-3.7-pro', displayName: 'Gemini 3.7 Pro (最高峰・最深層思考モデル)', source: 'preset' },
+  { id: 'gemini-3.6-flash', displayName: 'Gemini 3.6 Flash (最新鋭・最速)', source: 'preset' },
+  { id: 'gemini-3.6-pro', displayName: 'Gemini 3.6 Pro (高度深層推論)', source: 'preset' },
+  { id: 'gemini-3.5-flash', displayName: 'Gemini 3.5 Flash (超高速・高精度)', source: 'preset' },
+  { id: 'gemini-3.5-pro', displayName: 'Gemini 3.5 Pro (深層分析)', source: 'preset' },
+  { id: 'gemini-3.0-flash', displayName: 'Gemini 3.0 Flash (高速)', source: 'preset' },
+  { id: 'gemini-2.5-flash', displayName: 'Gemini 2.5 Flash (主力安定)', source: 'preset' },
+  { id: 'gemini-2.0-flash', displayName: 'Gemini 2.0 Flash (超低遅延)', source: 'preset' }
+];
+
+/**
+ * モデルIDから余分な空白や "models/" プレフィックスを除去して正規化
+ */
+export function normalizeGeminiModelId(modelName: string): string {
+  return (modelName || '').trim().replace(/^models\//i, '');
+}
+
+/**
+ * モデルIDからバージョン番号を抽出して比較用スコアを算出（新しい世代ほど大きい値）
+ */
+function extractModelVersionScore(modelId: string): number {
+  const match = modelId.match(/gemini-(\d+)(?:\.(\d+))?/i);
+  if (!match) return 0;
+  const major = parseInt(match[1], 10) || 0;
+  const minor = parseInt(match[2] || '0', 10) || 0;
+  return major * 100 + minor;
+}
+
+/**
+ * Google Gemini API (models.list) から現在のAPIキーで利用可能なモデル一覧を自動取得
+ */
+export async function fetchAvailableGeminiModels(apiKey: string): Promise<GeminiModelOption[]> {
+  const trimmedKey = (apiKey || '').trim();
+  if (!trimmedKey) {
+    throw new Error('Gemini APIキーが未入力です。');
+  }
+
+  const collected: GeminiModelOption[] = [];
+  const seenIds = new Set<string>();
+  let pageToken: string | undefined = undefined;
+  const maxPages = 5;
+
+  for (let page = 0; page < maxPages; page++) {
+    const params = new URLSearchParams({
+      key: trimmedKey,
+      pageSize: '100'
+    });
+    if (pageToken) {
+      params.set('pageToken', pageToken);
+    }
+
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models?${params.toString()}`;
+    const res = await fetch(endpoint, { method: 'GET' });
+
+    if (!res.ok) {
+      if (res.status === 400 || res.status === 401 || res.status === 403) {
+        throw new Error('APIキーが無効、または権限がありません。キーをご確認ください。');
+      }
+      throw new Error(`モデル一覧の取得に失敗しました (HTTP ${res.status})`);
+    }
+
+    const data = await res.json();
+    const rawModels: any[] = Array.isArray(data?.models) ? data.models : [];
+
+    for (const m of rawModels) {
+      const methods: string[] = Array.isArray(m?.supportedGenerationMethods)
+        ? m.supportedGenerationMethods
+        : [];
+      // generateContent 非対応のモデル（埋め込み専用など）は除外
+      if (!methods.includes('generateContent')) continue;
+
+      const id = normalizeGeminiModelId(m?.name || '');
+      if (!id || seenIds.has(id)) continue;
+
+      // Gemini系モデルを対象（embedding系は除外）
+      const lowerId = id.toLowerCase();
+      if (!lowerId.startsWith('gemini-') || lowerId.includes('embedding')) continue;
+
+      seenIds.add(id);
+      const displayName = m?.displayName ? `${m.displayName} (${id})` : id;
+      collected.push({
+        id,
+        displayName,
+        description: m?.description || undefined,
+        source: 'api'
+      });
+    }
+
+    if (data?.nextPageToken) {
+      pageToken = data.nextPageToken;
+    } else {
+      break;
+    }
+  }
+
+  // 新しい世代・安定版（preview/exp より通常版を優先しつつ世代降順）でソート
+  collected.sort((a, b) => {
+    const scoreDiff = extractModelVersionScore(b.id) - extractModelVersionScore(a.id);
+    if (scoreDiff !== 0) return scoreDiff;
+
+    const aIsPreview = /preview|exp|experimental/i.test(a.id) ? 1 : 0;
+    const bIsPreview = /preview|exp|experimental/i.test(b.id) ? 1 : 0;
+    if (aIsPreview !== bIsPreview) return aIsPreview - bIsPreview;
+
+    return a.id.localeCompare(b.id);
+  });
+
+  return collected;
+}
+
 export async function analyzeBusinessCardsWithGemini(
   base64Data: string,
   apiKey?: string,
@@ -91,7 +204,8 @@ export async function analyzeBusinessCardsWithGemini(
     rawBase64 = base64Data.split(',')[1];
   }
 
-  const modelsToTry = [modelName, ...ACTIVE_FALLBACK_MODELS].filter(
+  const normalizedPrimary = normalizeGeminiModelId(modelName);
+  const modelsToTry = [normalizedPrimary, ...ACTIVE_FALLBACK_MODELS].filter(
     (v, i, a) => v && a.indexOf(v) === i
   );
 
@@ -171,7 +285,8 @@ export async function executeSalesResearchWithGemini(
     throw new Error('Gemini APIキーが未設定です。');
   }
 
-  const modelsToTry = [modelName, ...ACTIVE_FALLBACK_MODELS].filter(
+  const normalizedPrimary = normalizeGeminiModelId(modelName);
+  const modelsToTry = [normalizedPrimary, ...ACTIVE_FALLBACK_MODELS].filter(
     (v, i, a) => v && a.indexOf(v) === i
   );
 

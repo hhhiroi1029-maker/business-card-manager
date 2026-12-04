@@ -1,7 +1,12 @@
-import React, { useState } from 'react';
-import { X, Sparkles, Key, Check, Cloud, RefreshCw } from 'lucide-react';
-import type { AppSettings } from '../../types';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { X, Sparkles, Key, Check, Cloud, RefreshCw, Edit3, AlertCircle } from 'lucide-react';
+import type { AppSettings, GeminiModelOption } from '../../types';
 import { testGasConnection } from '../../services/googleSheetsService';
+import {
+  fetchAvailableGeminiModels,
+  PRESET_GEMINI_MODELS,
+  normalizeGeminiModelId
+} from '../../services/geminiService';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -14,6 +19,8 @@ interface SettingsModalProps {
   onCleanupOrphanImages?: () => void;
   onUploadAllCards?: () => void;
 }
+
+const CUSTOM_MODEL_OPTION_VALUE = '__CUSTOM__';
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   isOpen,
@@ -30,7 +37,156 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [testingGas, setTestingGas] = useState(false);
   const [gasTestResult, setGasTestResult] = useState<{ success: boolean; message: string } | null>(null);
 
+  // Google APIから取得した利用可能モデル一覧の状態
+  const [apiModels, setApiModels] = useState<GeminiModelOption[]>([]);
+  const [loadingModels, setLoadingModels] = useState(false);
+  const [modelFetchStatus, setModelFetchStatus] = useState<{
+    type: 'success' | 'error';
+    message: string;
+  } | null>(null);
+
+  // カスタムモデル名（手動入力）モードの状態
+  const [isCustomModel, setIsCustomModel] = useState(false);
+  const [customModelInput, setCustomModelInput] = useState('');
+  const [customModelError, setCustomModelError] = useState<string | null>(null);
+
+  // 直前に取得を実行したAPIキーと現在のモデルIDを保持（不要な再実行防止）
+  const lastFetchedApiKeyRef = useRef<string>('');
+  const currentModelRef = useRef<string>(initialSettings.geminiModel);
+
+  useEffect(() => {
+    currentModelRef.current = isCustomModel ? customModelInput : settings.geminiModel;
+  }, [isCustomModel, customModelInput, settings.geminiModel]);
+
+  // 現在ドロップダウンに表示するモデル一覧（API取得済みならAPI一覧、未取得ならプリセット）
+  const availableModels = apiModels.length > 0 ? apiModels : PRESET_GEMINI_MODELS;
+
+  /**
+   * Google API (models.list) から利用可能な最新モデル一覧を取得
+   */
+  const loadModelsFromGoogleApi = useCallback(async (apiKey: string, currentModelId: string) => {
+    const trimmedKey = (apiKey || '').trim();
+    if (!trimmedKey) {
+      setApiModels([]);
+      setModelFetchStatus(null);
+      return;
+    }
+
+    setLoadingModels(true);
+    setModelFetchStatus(null);
+    lastFetchedApiKeyRef.current = trimmedKey;
+
+    try {
+      const models = await fetchAvailableGeminiModels(trimmedKey);
+      if (models.length > 0) {
+        setApiModels(models);
+        setModelFetchStatus({
+          type: 'success',
+          message: `Google APIから利用可能な ${models.length} モデルを自動取得しました`
+        });
+
+        // 現在のモデルが取得一覧にあればドロップダウン選択に、なければカスタム入力モードを維持
+        const normalizedCurrent = normalizeGeminiModelId(currentModelId);
+        const existsInApi = models.some(m => m.id === normalizedCurrent);
+        if (existsInApi) {
+          setIsCustomModel(false);
+          setCustomModelError(null);
+        } else if (normalizedCurrent) {
+          setIsCustomModel(true);
+          setCustomModelInput(normalizedCurrent);
+        }
+      } else {
+        setApiModels([]);
+        setModelFetchStatus({
+          type: 'error',
+          message: '利用可能なGeminiモデルが見つかりませんでした（プリセット一覧を表示中）'
+        });
+      }
+    } catch (err: any) {
+      setApiModels([]);
+      setModelFetchStatus({
+        type: 'error',
+        message: `${err.message || 'モデル一覧の取得に失敗しました'}（プリセット一覧を表示中）`
+      });
+    } finally {
+      setLoadingModels(false);
+    }
+  }, []);
+
+  // モーダルを開いたタイミングで設定値を同期し、APIキーがあればモデル一覧を自動取得
+  useEffect(() => {
+    if (!isOpen) return;
+
+    setSettings(initialSettings);
+    setGasTestResult(null);
+    setCustomModelError(null);
+
+    const normalizedInitialModel = normalizeGeminiModelId(initialSettings.geminiModel);
+    const existsInPreset = PRESET_GEMINI_MODELS.some(m => m.id === normalizedInitialModel);
+    if (normalizedInitialModel && !existsInPreset) {
+      setIsCustomModel(true);
+      setCustomModelInput(normalizedInitialModel);
+    } else {
+      setIsCustomModel(false);
+      setCustomModelInput(normalizedInitialModel);
+    }
+
+    const trimmedKey = (initialSettings.geminiApiKey || '').trim();
+    if (trimmedKey) {
+      loadModelsFromGoogleApi(trimmedKey, initialSettings.geminiModel);
+    } else {
+      setApiModels([]);
+      setModelFetchStatus(null);
+      lastFetchedApiKeyRef.current = '';
+    }
+  }, [isOpen, initialSettings, loadModelsFromGoogleApi]);
+
+  // APIキーを入力・変更したタイミングで自動取得（デバウンス600ms）
+  useEffect(() => {
+    if (!isOpen) return;
+
+    const trimmedKey = (settings.geminiApiKey || '').trim();
+    if (!trimmedKey) {
+      setApiModels([]);
+      setModelFetchStatus(null);
+      lastFetchedApiKeyRef.current = '';
+      return;
+    }
+
+    // すでに同じキーで取得済み、または入力途中（極端に短い）の場合はスキップ
+    if (trimmedKey === lastFetchedApiKeyRef.current || trimmedKey.length < 20) {
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      loadModelsFromGoogleApi(trimmedKey, currentModelRef.current);
+    }, 600);
+
+    return () => clearTimeout(timer);
+  }, [isOpen, settings.geminiApiKey, loadModelsFromGoogleApi]);
+
   if (!isOpen) return null;
+
+  const handleModelSelectChange = (value: string) => {
+    if (value === CUSTOM_MODEL_OPTION_VALUE) {
+      setIsCustomModel(true);
+      setCustomModelInput(normalizeGeminiModelId(settings.geminiModel));
+      setCustomModelError(null);
+    } else {
+      setIsCustomModel(false);
+      setCustomModelError(null);
+      setSettings({ ...settings, geminiModel: value });
+    }
+  };
+
+  const handleCustomModelInputChange = (value: string) => {
+    setCustomModelInput(value);
+    setCustomModelError(null);
+    const normalized = normalizeGeminiModelId(value);
+    if (normalized) {
+      setSettings(prev => ({ ...prev, geminiModel: normalized }));
+    }
+  };
 
   const handleTestGasConnection = async () => {
     if (!settings.gasWebhookUrl) return;
@@ -48,9 +204,30 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    onSave(settings);
+
+    let finalModel = normalizeGeminiModelId(settings.geminiModel);
+    if (isCustomModel) {
+      finalModel = normalizeGeminiModelId(customModelInput);
+      if (!finalModel) {
+        setCustomModelError('カスタムモデル名を入力してください（例: gemini-3.9-flash）');
+        return;
+      }
+    }
+
+    onSave({
+      ...settings,
+      geminiApiKey: settings.geminiApiKey.trim(),
+      geminiModel: finalModel
+    });
     onClose();
   };
+
+  // ドロップダウンの現在の選択値
+  const selectValue = isCustomModel
+    ? CUSTOM_MODEL_OPTION_VALUE
+    : availableModels.some(m => m.id === settings.geminiModel)
+      ? settings.geminiModel
+      : CUSTOM_MODEL_OPTION_VALUE;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fade-in">
@@ -60,7 +237,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <Sparkles className="w-5 h-5 text-indigo-600" />
             <h2 className="text-base font-bold text-slate-800">アプリ設定 & クラウド連携</h2>
             <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
-              v2.7 (左右ペイン独立スクロール対応)
+              v2.8 (AIモデル自動取得・手動入力対応)
             </span>
           </div>
           <button onClick={onClose} className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg">
@@ -81,28 +258,102 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               placeholder="AIzaSy..."
               className="w-full px-3 py-2 border rounded-xl border-slate-300 font-mono"
             />
+            <p className="text-[11px] text-slate-500">
+              APIキーを入力すると、利用可能な最新AIモデル一覧をGoogle APIから自動取得します。
+            </p>
           </div>
 
-          <div className="space-y-1.5">
-            <label className="font-bold text-slate-700 flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
-              AI OCR & 営業リサーチモデル
-            </label>
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <label className="font-bold text-slate-700 flex items-center gap-1.5">
+                <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
+                AI OCR & 営業リサーチモデル
+              </label>
+              <button
+                type="button"
+                onClick={() =>
+                  loadModelsFromGoogleApi(
+                    settings.geminiApiKey,
+                    isCustomModel ? customModelInput : settings.geminiModel
+                  )
+                }
+                disabled={loadingModels || !settings.geminiApiKey.trim()}
+                className="text-[11px] text-indigo-600 hover:text-indigo-700 disabled:text-slate-400 font-bold flex items-center gap-1 transition-colors"
+                title="Google APIから利用可能な最新モデル一覧を再取得"
+              >
+                <RefreshCw className={`w-3 h-3 ${loadingModels ? 'animate-spin' : ''}`} />
+                {loadingModels ? 'モデル取得中...' : '最新モデル一覧を取得'}
+              </button>
+            </div>
+
             <select
-              value={settings.geminiModel}
-              onChange={e => setSettings({ ...settings, geminiModel: e.target.value })}
-              className="w-full px-3 py-2 border rounded-xl border-slate-300 font-medium"
+              value={selectValue}
+              onChange={e => handleModelSelectChange(e.target.value)}
+              className="w-full px-3 py-2 border rounded-xl border-slate-300 font-medium bg-white"
             >
-              <option value="gemini-3.7-flash">Gemini 3.7 Flash (最先端・ハイブリッド推論・推奨)</option>
-              <option value="gemini-3.7-pro">Gemini 3.7 Pro (最高峰・最深層思考モデル)</option>
-              <option value="gemini-3.6-flash">Gemini 3.6 Flash (最新鋭・最速)</option>
-              <option value="gemini-3.6-pro">Gemini 3.6 Pro (高度深層推論)</option>
-              <option value="gemini-3.5-flash">Gemini 3.5 Flash (超高速・高精度)</option>
-              <option value="gemini-3.5-pro">Gemini 3.5 Pro (深層分析)</option>
-              <option value="gemini-3.0-flash">Gemini 3.0 Flash (高速)</option>
-              <option value="gemini-2.5-flash">Gemini 2.5 Flash (主力安定)</option>
-              <option value="gemini-2.0-flash">Gemini 2.0 Flash (超低遅延)</option>
+              {apiModels.length > 0 ? (
+                <optgroup label={`Google APIから自動取得済み (${apiModels.length}件)`}>
+                  {apiModels.map(model => (
+                    <option key={model.id} value={model.id}>
+                      {model.displayName}
+                    </option>
+                  ))}
+                </optgroup>
+              ) : (
+                <optgroup label="プリセットモデル一覧">
+                  {PRESET_GEMINI_MODELS.map(model => (
+                    <option key={model.id} value={model.id}>
+                      {model.displayName}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              <option value={CUSTOM_MODEL_OPTION_VALUE}>
+                その他（手動入力 / カスタムモデル名）
+              </option>
             </select>
+
+            {modelFetchStatus && (
+              <div
+                className={`text-[11px] font-medium flex items-start gap-1.5 px-2.5 py-1.5 rounded-lg border ${
+                  modelFetchStatus.type === 'success'
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    : 'bg-amber-50 text-amber-800 border-amber-200'
+                }`}
+              >
+                {modelFetchStatus.type === 'success' ? (
+                  <Check className="w-3.5 h-3.5 shrink-0 mt-0.5 text-emerald-600" />
+                ) : (
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber-600" />
+                )}
+                <span>{modelFetchStatus.message}</span>
+              </div>
+            )}
+
+            {(isCustomModel || selectValue === CUSTOM_MODEL_OPTION_VALUE) && (
+              <div className="p-3 bg-indigo-50/70 rounded-xl border border-indigo-200 space-y-1.5">
+                <label className="font-bold text-indigo-900 flex items-center gap-1.5 text-[11px]">
+                  <Edit3 className="w-3.5 h-3.5 text-indigo-600" />
+                  カスタムモデル名（自由入力）
+                </label>
+                <input
+                  type="text"
+                  value={customModelInput}
+                  onChange={e => handleCustomModelInputChange(e.target.value)}
+                  placeholder="例: gemini-3.9-flash, gemini-4.0-pro"
+                  className={`w-full px-3 py-2 border rounded-lg font-mono bg-white text-slate-800 ${
+                    customModelError ? 'border-rose-400 focus:outline-rose-500' : 'border-indigo-300'
+                  }`}
+                />
+                {customModelError ? (
+                  <p className="text-[11px] text-rose-600 font-bold">{customModelError}</p>
+                ) : (
+                  <p className="text-[11px] text-indigo-700/80">
+                    Googleが新モデルをリリースした際、ここにモデル名を入力して保存するだけで即座に切り替えられます。
+                  </p>
+                )}
+              </div>
+            )}
           </div>
 
           <div className="space-y-1.5">

@@ -74,6 +74,14 @@ export interface AppSettings {
   mobileNoLocalStorage: boolean; // モバイル時は端末にデータを一切保存しない（セキュア運用）
 }
 
+// Gemini 利用可能モデル選択肢
+export interface GeminiModelOption {
+  id: string; // モデルID（例: gemini-2.5-flash）
+  displayName: string; // 表示名（例: Gemini 2.5 Flash）
+  description?: string; // モデルの説明
+  source?: 'api' | 'preset'; // 取得元（Google API / プリセット）
+}
+
 // UI表示用フィルタ・ソート
 export interface CardFilterOptions {
   searchQuery: string;

@@ -124,7 +124,12 @@ export const ExportImportModal: React.FC<ExportImportModalProps> = ({
     appendLog(`🚀 名刺 ${cards.length} 件の一括同期を開始します`);
 
     try {
-      const res = await syncCardsBulkToGoogleSheets(settings.gasWebhookUrl, cards, appendLog);
+      const res = await syncCardsBulkToGoogleSheets(
+        settings.gasWebhookUrl,
+        cards,
+        settings.gasAccessToken,
+        appendLog
+      );
       if (res.success) {
         onShowToast(`${cards.length}件の名刺を送信完了しました`, 'success');
       } else {

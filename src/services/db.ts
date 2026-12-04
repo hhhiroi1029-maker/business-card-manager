@@ -31,7 +31,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   geminiModel: 'gemini-2.5-flash',
   useMockOcrIfNoKey: true,
   googleSpreadsheetUrl: '',
-  gasWebhookUrl: 'https://script.google.com/macros/s/AKfycbwTJ1oUE6UsUyVCMWGbVNwnJlCzHgweAAPq4RowhhW0rYXHpvyMepCDSDBn3VknTjPe-w/exec',
+  gasWebhookUrl: '',
+  gasAccessToken: '',
   autoSyncGoogleSheets: true,
   storageMode: 'LOCAL',
   saveImagesToDriveOnly: false,
@@ -43,7 +44,7 @@ export function loadAppSettings(): AppSettings {
     const saved = localStorage.getItem(SETTINGS_KEY);
     if (saved) {
       const parsed = JSON.parse(saved);
-      return { ...DEFAULT_SETTINGS, ...parsed, gasWebhookUrl: parsed.gasWebhookUrl || DEFAULT_SETTINGS.gasWebhookUrl };
+      return { ...DEFAULT_SETTINGS, ...parsed };
     }
   } catch (err) {
     console.error('設定の読み込みに失敗しました:', err);

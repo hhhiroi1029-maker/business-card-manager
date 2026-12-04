@@ -68,6 +68,7 @@ export interface AppSettings {
   useMockOcrIfNoKey: boolean;
   googleSpreadsheetUrl?: string;
   gasWebhookUrl?: string;
+  gasAccessToken?: string; // GAS アクセスパスワード（認証トークン）
   autoSyncGoogleSheets: boolean;
   storageMode: 'LOCAL' | 'HYBRID' | 'GOOGLE_DRIVE';
   saveImagesToDriveOnly: boolean; // 画像はローカルに保持せずGoogle Driveのみ

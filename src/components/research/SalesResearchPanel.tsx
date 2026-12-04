@@ -77,7 +77,7 @@ export const SalesResearchPanel: React.FC<SalesResearchPanelProps> = ({
       onShowToast('AI調査が完了し、ログに保存しました', 'success');
 
       if (settings.gasWebhookUrl) {
-        syncResearchToGoogleSheets(settings.gasWebhookUrl, newResearch);
+        syncResearchToGoogleSheets(settings.gasWebhookUrl, newResearch, settings.gasAccessToken);
       }
     } catch (err: any) {
       console.error('AI Research failed:', err);

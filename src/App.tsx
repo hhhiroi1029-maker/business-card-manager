@@ -79,37 +79,50 @@ export const App: React.FC = () => {
     }
   }, [showToast]);
 
-  const handleRefreshCloud = useCallback(async () => {
-    const targetUrl = settings.gasWebhookUrl || 'https://script.google.com/macros/s/AKfycbwTJ1oUE6UsUyVCMWGbVNwnJlCzHgweAAPq4RowhhW0rYXHpvyMepCDSDBn3VknTjPe-w/exec';
-
-    try {
-      setIsCloudSyncing(true);
-      showToast('スプレッドシートから名刺データを取得中...', 'info');
-
-      const remoteCards = await fetchCardsFromGoogleSheets(targetUrl);
-      if (remoteCards.length > 0) {
-        await addMultipleCards(remoteCards);
-        setCards(remoteCards);
-        setSelectedCard(prev => {
-          if (!prev) return remoteCards[0];
-          const exists = remoteCards.find(c => c.card_id === prev.card_id);
-          return exists || remoteCards[0];
-        });
-        showToast(`スプレッドシートから名刺 ${remoteCards.length} 件を読み込みました！`, 'success');
-      } else {
-        showToast('スプレッドシートに名刺データがありませんでした', 'info');
+  const handleRefreshCloud = useCallback(
+    async (overrideSettings?: AppSettings, silentIfUnset = false) => {
+      const activeSettings = overrideSettings || settings;
+      const targetUrl = (activeSettings.gasWebhookUrl || '').trim();
+      if (!targetUrl) {
+        if (!silentIfUnset) {
+          showToast('設定画面から GAS Webhook URL を登録してください', 'warning');
+        }
+        return;
       }
-    } catch (err: any) {
-      console.error('クラウド同期エラー:', err);
-      showToast(`クラウド同期失敗: ${err.message}`, 'error');
-    } finally {
-      setIsCloudSyncing(false);
-    }
-  }, [settings.gasWebhookUrl, showToast]);
+
+      try {
+        setIsCloudSyncing(true);
+        showToast('スプレッドシートから名刺データを取得中...', 'info');
+
+        const remoteCards = await fetchCardsFromGoogleSheets(
+          targetUrl,
+          activeSettings.gasAccessToken
+        );
+        if (remoteCards.length > 0) {
+          await addMultipleCards(remoteCards);
+          setCards(remoteCards);
+          setSelectedCard(prev => {
+            if (!prev) return remoteCards[0];
+            const exists = remoteCards.find(c => c.card_id === prev.card_id);
+            return exists || remoteCards[0];
+          });
+          showToast(`スプレッドシートから名刺 ${remoteCards.length} 件を読み込みました！`, 'success');
+        } else {
+          showToast('スプレッドシートに名刺データがありませんでした', 'info');
+        }
+      } catch (err: any) {
+        console.error('クラウド同期エラー:', err);
+        showToast(`クラウド同期失敗: ${err.message}`, 'error');
+      } finally {
+        setIsCloudSyncing(false);
+      }
+    },
+    [settings, showToast]
+  );
 
   useEffect(() => {
     loadData().then(() => {
-      handleRefreshCloud();
+      handleRefreshCloud(undefined, true);
     });
   }, []);
 
@@ -145,7 +158,11 @@ export const App: React.FC = () => {
     if (settings.gasWebhookUrl) {
       try {
         showToast(`名刺 ${newCards.length} 件をGoogle Drive & スプレッドシートへ送信中...`, 'info');
-        await syncCardsBulkToGoogleSheets(settings.gasWebhookUrl, newCards);
+        await syncCardsBulkToGoogleSheets(
+          settings.gasWebhookUrl,
+          newCards,
+          settings.gasAccessToken
+        );
         showToast(`Google Drive & スプレッドシートに保存完了しました！`, 'success');
       } catch (err: any) {
         console.error('クラウド同期エラー:', err);
@@ -162,7 +179,11 @@ export const App: React.FC = () => {
   const handleSaveEditedCard = async (updated: BusinessCard) => {
     await updateCard(updated);
     if (settings.gasWebhookUrl) {
-      syncCardsBulkToGoogleSheets(settings.gasWebhookUrl, [updated]).catch(console.error);
+      syncCardsBulkToGoogleSheets(
+        settings.gasWebhookUrl,
+        [updated],
+        settings.gasAccessToken
+      ).catch(console.error);
     }
     await loadData();
     setSelectedCard(updated);
@@ -173,7 +194,12 @@ export const App: React.FC = () => {
   const handleDeleteCard = async (cardId: string) => {
     const targetCard = cards.find(c => c.card_id === cardId);
     if (settings.gasWebhookUrl && targetCard) {
-      deleteCardFromGoogleSheets(settings.gasWebhookUrl, cardId, targetCard.image_url).catch(console.error);
+      deleteCardFromGoogleSheets(
+        settings.gasWebhookUrl,
+        cardId,
+        targetCard.image_url,
+        settings.gasAccessToken
+      ).catch(console.error);
     }
     await deleteCard(cardId);
     await loadData();
@@ -193,6 +219,9 @@ export const App: React.FC = () => {
     setSettings(newSettings);
     saveAppSettings(newSettings);
     showToast('設定を保存しました', 'success');
+    if (newSettings.gasWebhookUrl && newSettings.gasWebhookUrl.trim()) {
+      handleRefreshCloud(newSettings, true);
+    }
   };
 
   const handleCleanupDuplicates = async () => {
@@ -205,7 +234,11 @@ export const App: React.FC = () => {
       showToast(`重複名刺 ${removedCards.length} 件を整理・統合しました！`, 'success');
       if (settings.gasWebhookUrl) {
         showToast('クラウドスプレッドシートも最新状態に同期中...', 'info');
-        syncCardsBulkToGoogleSheets(settings.gasWebhookUrl, remainingCards).catch(console.error);
+        syncCardsBulkToGoogleSheets(
+          settings.gasWebhookUrl,
+          remainingCards,
+          settings.gasAccessToken
+        ).catch(console.error);
       }
     } else {
       showToast('重複している名刺はありませんでした', 'info');
@@ -221,7 +254,10 @@ export const App: React.FC = () => {
       return;
     }
     showToast('不要な写真の自動クリーンアップを実行中...', 'info');
-    const res = await cleanupOrphanImagesFromDrive(settings.gasWebhookUrl);
+    const res = await cleanupOrphanImagesFromDrive(
+      settings.gasWebhookUrl,
+      settings.gasAccessToken
+    );
     if (res.success) {
       showToast(res.message || '未リンク写真のクリーンアップが完了しました！', 'success');
     } else {
@@ -240,7 +276,11 @@ export const App: React.FC = () => {
     }
     try {
       showToast(`名刺 ${cards.length} 件をスプレッドシートへ一括アップロード中...`, 'info');
-      const res = await syncCardsBulkToGoogleSheets(settings.gasWebhookUrl, cards);
+      const res = await syncCardsBulkToGoogleSheets(
+        settings.gasWebhookUrl,
+        cards,
+        settings.gasAccessToken
+      );
       if (res.success) {
         showToast(`名刺 ${cards.length} 件をスプレッドシートへ送信完了しました！`, 'success');
       } else {
@@ -258,7 +298,7 @@ export const App: React.FC = () => {
         settings={settings}
         isMobile={isMobile}
         isCloudSyncing={isCloudSyncing}
-        onRefreshCloud={handleRefreshCloud}
+        onRefreshCloud={() => handleRefreshCloud()}
         onOpenSettings={() => setIsSettingsOpen(true)}
         onOpenExportImport={() => setIsExportImportOpen(true)}
         onOpenScanner={() => setIsScannerOpen(true)}

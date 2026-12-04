@@ -8,8 +8,22 @@ export interface GasSyncResponse {
   error?: string;
 }
 
+/**
+ * GAS GET リクエスト用URLを構築（認証トークンがあればクエリに付与）
+ */
+function buildGasGetUrl(webhookUrl: string, action: string, accessToken?: string): string {
+  const cleanUrl = webhookUrl.trim();
+  const separator = cleanUrl.includes('?') ? '&' : '?';
+  const params = new URLSearchParams({ action });
+  if (accessToken && accessToken.trim()) {
+    params.set('token', accessToken.trim());
+  }
+  return `${cleanUrl}${separator}${params.toString()}`;
+}
+
 export async function testGasConnection(
   webhookUrl: string,
+  accessToken?: string,
   onLog?: (msg: string) => void
 ): Promise<{ success: boolean; message: string }> {
   const log = (m: string) => {
@@ -22,28 +36,50 @@ export async function testGasConnection(
     return { success: false, message: 'Google Apps Script のURLが未入力です。' };
   }
 
-  const cleanUrl = webhookUrl.trim();
-  log(`🌐 接続テスト送信先: ${cleanUrl}`);
+  const pingUrl = buildGasGetUrl(webhookUrl, 'ping', accessToken);
+  log('🌐 接続・認証テスト送信中...');
 
   try {
-    const res = await fetch(`${cleanUrl}?action=ping`, {
+    const res = await fetch(pingUrl, {
       method: 'GET'
     });
 
     if (res.ok) {
-      log('📥 Google Apps Script から応答を受信 (通信疎通OK)');
+      try {
+        const data = await res.json();
+        if (data?.status === 'unauthorized') {
+          log('🔒 認証エラー: アクセスパスワードが一致しません');
+          return {
+            success: false,
+            message: '🔒 認証エラー: アクセスパスワードが一致しません。設定を確認してください。'
+          };
+        }
+        if (data?.status === 'error') {
+          return {
+            success: false,
+            message: `エラー: ${data.message || '接続に失敗しました'}`
+          };
+        }
+      } catch {
+        // JSON以外の応答の場合は疎通OK扱い
+      }
+
+      log('📥 Google Apps Script から応答を受信 (接続・認証OK)');
       return {
         success: true,
-        message: '🟢 Google Apps Script への接続疎通を確認しました！'
+        message: '🟢 Google Apps Script への接続・パスワード認証を確認しました！'
       };
     }
 
     // no-cors fallback
-    await fetch(cleanUrl, {
+    await fetch(webhookUrl.trim(), {
       method: 'POST',
       mode: 'no-cors',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ action: 'ping' })
+      body: JSON.stringify({
+        action: 'ping',
+        token: (accessToken || '').trim()
+      })
     });
 
     return {
@@ -61,6 +97,7 @@ export async function testGasConnection(
 
 export async function fetchCardsFromGoogleSheets(
   webhookUrl: string,
+  accessToken?: string,
   onLog?: (msg: string) => void
 ): Promise<BusinessCard[]> {
   const log = (m: string) => {
@@ -72,34 +109,37 @@ export async function fetchCardsFromGoogleSheets(
     return [];
   }
 
-  const cleanUrl = webhookUrl.trim();
-  log(`📥 スプレッドシートから名刺データを取得中... (${cleanUrl})`);
+  const fetchUrl = buildGasGetUrl(webhookUrl, 'get_all', accessToken);
+  log('📥 スプレッドシートから名刺データを取得中...');
 
-  try {
-    const res = await fetch(`${cleanUrl}?action=get_all`, {
-      method: 'GET'
-    });
+  const res = await fetch(fetchUrl, {
+    method: 'GET'
+  });
 
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status}`);
-    }
-
-    const data = await res.json();
-    if (data && Array.isArray(data.cards)) {
-      log(`✅ スプレッドシートから名刺 ${data.cards.length} 件を正常取得しました！`);
-      return data.cards as BusinessCard[];
-    }
-
-    return [];
-  } catch (err: any) {
-    log(`⚠️ スプレッドシート取得エラー: ${err.message}`);
-    return [];
+  if (!res.ok) {
+    throw new Error(`HTTP ${res.status}`);
   }
+
+  const data = await res.json();
+  if (data?.status === 'unauthorized') {
+    throw new Error('認証エラー: 設定画面の「GASアクセスパスワード」を確認してください。');
+  }
+  if (data?.status === 'error') {
+    throw new Error(data.message || 'データ取得エラー');
+  }
+
+  if (data && Array.isArray(data.cards)) {
+    log(`✅ スプレッドシートから名刺 ${data.cards.length} 件を正常取得しました！`);
+    return data.cards as BusinessCard[];
+  }
+
+  return [];
 }
 
 export async function syncCardsBulkToGoogleSheets(
   webhookUrl: string,
   cards: BusinessCard[],
+  accessToken?: string,
   onLog?: (msg: string) => void
 ): Promise<GasSyncResponse> {
   const log = (m: string) => {
@@ -113,11 +153,12 @@ export async function syncCardsBulkToGoogleSheets(
   }
 
   const cleanUrl = webhookUrl.trim();
-  log(`🌐 送信先 Webhook URL: ${cleanUrl}`);
+  log(`🌐 送信先 Webhook URL へ同期開始`);
 
   try {
     const payload = {
       action: 'save_cards_bulk',
+      token: (accessToken || '').trim(),
       cards: cards.map(c => ({
         card_id: c.card_id,
         company_name: c.company_name,
@@ -172,6 +213,7 @@ export async function deleteCardFromGoogleSheets(
   webhookUrl: string,
   cardId: string,
   imageUrl?: string | null,
+  accessToken?: string,
   onLog?: (msg: string) => void
 ): Promise<GasSyncResponse> {
   const log = (m: string) => {
@@ -190,11 +232,12 @@ export async function deleteCardFromGoogleSheets(
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify({
         action: 'delete_card',
+        token: (accessToken || '').trim(),
         card_id: cardId,
         image_url: imageUrl || ''
       })
     });
-    log(`✅ クラウド上の名刺と写真の削除リクエスト送信完了`);
+    log('✅ クラウド上の名刺と写真の削除リクエスト送信完了');
     return { success: true };
   } catch (error: any) {
     log(`❌ クラウド削除エラー: ${error.message}`);
@@ -205,14 +248,16 @@ export async function deleteCardFromGoogleSheets(
 export async function syncCardToGoogleSheets(
   webhookUrl: string,
   card: BusinessCard,
-  _imageBase64?: string | null
+  _imageBase64?: string | null,
+  accessToken?: string
 ): Promise<GasSyncResponse> {
-  return syncCardsBulkToGoogleSheets(webhookUrl, [card]);
+  return syncCardsBulkToGoogleSheets(webhookUrl, [card], accessToken);
 }
 
 export async function syncResearchToGoogleSheets(
   webhookUrl: string,
-  research: AiResearch
+  research: AiResearch,
+  accessToken?: string
 ): Promise<GasSyncResponse> {
   if (!webhookUrl || !webhookUrl.trim()) return { success: false };
   try {
@@ -220,7 +265,11 @@ export async function syncResearchToGoogleSheets(
       method: 'POST',
       mode: 'no-cors',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ action: 'save_research', research })
+      body: JSON.stringify({
+        action: 'save_research',
+        token: (accessToken || '').trim(),
+        research
+      })
     });
     return { success: true };
   } catch (error: any) {
@@ -233,6 +282,7 @@ export async function syncResearchToGoogleSheets(
  */
 export async function cleanupOrphanImagesFromDrive(
   webhookUrl: string,
+  accessToken?: string,
   onLog?: (msg: string) => void
 ): Promise<GasSyncResponse> {
   const log = (m: string) => {
@@ -248,14 +298,20 @@ export async function cleanupOrphanImagesFromDrive(
 
   try {
     const cleanUrl = webhookUrl.trim();
-    // GET または POST で実行
-    const res = await fetch(`${cleanUrl}?action=cleanup_orphan_images`, {
+    const cleanupUrl = buildGasGetUrl(cleanUrl, 'cleanup_orphan_images', accessToken);
+    const res = await fetch(cleanupUrl, {
       method: 'GET'
     });
 
     if (res.ok) {
       try {
         const data = await res.json();
+        if (data?.status === 'unauthorized') {
+          return {
+            success: false,
+            error: '認証エラー: GASアクセスパスワードが一致しません'
+          };
+        }
         const msg = data.message || `不要な写真 ${data.removed_count || 0} 件を削除しました`;
         log(`✅ ${msg}`);
         return { success: true, message: msg };
@@ -270,7 +326,10 @@ export async function cleanupOrphanImagesFromDrive(
       method: 'POST',
       mode: 'no-cors',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ action: 'cleanup_orphan_images' })
+      body: JSON.stringify({
+        action: 'cleanup_orphan_images',
+        token: (accessToken || '').trim()
+      })
     });
 
     log('✅ Google Apps Script へ写真クリーンアップを送信しました');

@@ -1,0 +1,18 @@
+﻿<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 910 550" width="910" height="550" style="background:#ffffff; border: 1px solid #e2e8f0; font-family: sans-serif;">
+  <rect x="0" y="0" width="910" height="550" fill="#ffffff"/>
+  <rect x="0" y="0" width="16" height="550" fill="#4f46e5"/>
+  
+  <text x="60" y="90" font-size="20" fill="#64748b" font-weight="600">カブシキガイシャネクストイノベーション</text>
+  <text x="60" y="140" font-size="34" fill="#0f172a" font-weight="900" letter-spacing="2">株式会社ネクストイノベーション</text>
+  
+  <text x="60" y="240" font-size="22" fill="#475569" font-weight="700">DXソリューション事業部　部長</text>
+  <text x="60" y="320" font-size="48" fill="#1e1b4b" font-weight="900" letter-spacing="4">佐藤 健一</text>
+  <text x="320" y="320" font-size="20" fill="#64748b" font-weight="600">（サトウ ケンイチ）</text>
+  
+  <line x1="60" y1="360" x2="850" y2="360" stroke="#e2e8f0" stroke-width="2"/>
+  
+  <text x="60" y="410" font-size="18" fill="#334155" font-weight="500">〒101-0021 東京都千代田区外神田1-2-3 秋葉原テックビル 8F</text>
+  <text x="60" y="450" font-size="18" fill="#334155" font-weight="500">TEL: 03-5555-0123 / Mobile: 090-1111-2222</text>
+  <text x="60" y="490" font-size="18" fill="#4f46e5" font-weight="600">E-mail: k-sato@next-innovation.example.jp</text>
+  <text x="560" y="490" font-size="18" fill="#4f46e5" font-weight="600">https://next-innovation.example.jp</text>
+</svg>

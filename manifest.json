@@ -1,0 +1,16 @@
+﻿{
+  "name": "名刺管理 & 営業支援 AI",
+  "short_name": "名刺管理AI",
+  "description": "Gemini Vision AIによる名刺データ化・営業支援アプリケーション",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#4f46e5",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}
